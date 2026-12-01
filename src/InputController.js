@@ -8,6 +8,8 @@ const KEY_ACTIONS = {
   Space: ['jump'],
   KeyM: ['toggleMinimap'],
   KeyN: ['toggleMute'],
+  KeyP: ['pause'],
+  Escape: ['pause'], // 포인터가 잠겨 있을 땐 브라우저가 먼저 처리하므로, 드래그 모드에서만 들어옵니다
   Digit1: ['selectDifficulty', 'beginner'],
   Digit2: ['selectDifficulty', 'intermediate'],
   Digit3: ['selectDifficulty', 'advanced'],

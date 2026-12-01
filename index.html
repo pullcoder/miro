@@ -89,6 +89,18 @@
       padding: 3px 8px; border-radius: 6px; min-width: 46px; text-align: center;
     }
 
+    /* 시작 화면의 조작 방식 선택 */
+    #start-controls {
+      margin-top: 22px; display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+      background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px; padding: 10px 14px;
+    }
+    #start-controls .setting-label { min-width: 0; }
+    .control-hint { width: 100%; font-size: 11.5px; color: var(--muted); }
+
+    /* 드래그 모드: 플레이 중 커서를 손 모양으로 */
+    body[data-control="drag"][data-state="playing"] canvas { cursor: grab; }
+    body[data-control="drag"][data-state="playing"] canvas.dragging { cursor: grabbing; }
+
     /* ── 플레이 HUD ── */
     #hud {
       position: fixed; top: 16px; left: 16px; color: #f6f8f5;
@@ -222,9 +234,15 @@
         <span class="best" data-best="advanced"></span><span class="key">키보드 3</span>
       </button>
     </div>
+    <div id="start-controls">
+      <span class="setting-label">시점 조작</span>
+      <button class="opt-btn" data-setting="controlMode" data-value="lock">마우스 잠금</button>
+      <button class="opt-btn" data-setting="controlMode" data-value="drag">드래그</button>
+      <span class="control-hint">잠금: 마우스를 움직이면 시점 회전(커서 숨김) · 드래그: 커서가 보이고 왼쪽 버튼을 누른 채 끌어서 회전</span>
+    </div>
     <p class="help">
-      <b>WASD·방향키·휠</b> 이동 · <b>Shift</b> 달리기 · <b>Ctrl</b> 천천히 · <b>Space</b> 점프 · <b>M</b> 미니맵<br>
-      <b>ESC</b> 일시정지 및 설정 (시간대·게임 속도·계절·재질·소리)
+      <b>WASD·방향키·휠</b> 이동 · <b>Q/E</b> 좌우 회전 · <b>Shift</b> 달리기 · <b>Ctrl</b> 천천히 · <b>Space</b> 점프 · <b>M</b> 미니맵<br>
+      <b>ESC</b> 또는 <b>P</b> 일시정지 및 설정 (시간대·게임 속도·계절·재질·소리·조작)
     </p>
   </div>
 
@@ -237,6 +255,7 @@
         <button id="main-menu-btn" class="secondary-btn">메인 화면으로</button>
         <p class="help">
           설정은 바로 적용되고 자동 저장됩니다.<br>
+          <b>ESC·P</b> 일시정지 · <b>Q/E</b> 좌우 회전<br>
           <b>[ / ]</b> 게임 속도 · <b>- / =</b> 밝기<br>
           <b>N</b> 음소거 · <b>M</b> 미니맵
         </p>
@@ -311,6 +330,17 @@
             <label class="slider">밝기
               <input type="range" min="0.6" max="2.6" step="0.05" data-setting="brightness" />
               <span class="val-pill" data-setting-val="brightness"></span>
+            </label>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">시점 조작</span>
+          <div class="btn-group">
+            <button class="opt-btn" data-setting="controlMode" data-value="lock">마우스 잠금</button>
+            <button class="opt-btn" data-setting="controlMode" data-value="drag">드래그</button>
+            <label class="slider">감도
+              <input type="range" min="0.2" max="3" step="0.1" data-setting="mouseSensitivity" />
+              <span class="val-pill" data-setting-val="mouseSensitivity"></span>
             </label>
           </div>
         </div>

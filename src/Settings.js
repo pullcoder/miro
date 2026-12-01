@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   muted: false,
   brightness: RENDER.DEFAULT_BRIGHTNESS,
   effects: true,
+  controlMode: 'lock', // 'lock': 마우스 잠금 / 'drag': 드래그로 시점 회전
+  mouseSensitivity: 1,
 });
 
 const isKeyOf = (table) => (v) => typeof v === 'string' && Object.hasOwn(table, v);
@@ -39,6 +41,8 @@ const VALIDATORS = {
   muted: isBool,
   brightness: (v) => typeof v === 'number' && v >= RENDER.MIN_BRIGHTNESS && v <= RENDER.MAX_BRIGHTNESS,
   effects: isBool,
+  controlMode: (v) => v === 'lock' || v === 'drag',
+  mouseSensitivity: (v) => typeof v === 'number' && v >= 0.2 && v <= 3,
 };
 
 // 같은 값을 다시 골라도 반영해야 하는 설정 (예: '일출'을 다시 누르면 시각을 일출로 되돌림)
@@ -101,7 +105,7 @@ export class Settings {
 //   <button data-toggle="muted" data-on="…" data-off="…">  켜기/끄기 버튼
 //   <span data-setting-val="masterVolume">                  현재 값 표시
 
-const NUMERIC = new Set(['gameSpeed', 'masterVolume', 'sfxVolume', 'ambientVolume', 'brightness']);
+const NUMERIC = new Set(['gameSpeed', 'masterVolume', 'sfxVolume', 'ambientVolume', 'brightness', 'mouseSensitivity']);
 const PERCENT = new Set(['masterVolume', 'sfxVolume', 'ambientVolume', 'brightness']);
 
 export class SettingsPanel {
@@ -145,7 +149,8 @@ export class SettingsPanel {
       input.value = String(value / Number(input.dataset.scale ?? 1));
     });
     q(`[data-setting-val="${key}"]`).forEach((el) => {
-      el.textContent = PERCENT.has(key) ? `${Math.round(value * 100)}%` : String(value);
+      el.textContent = PERCENT.has(key) ? `${Math.round(value * 100)}%`
+        : key === 'mouseSensitivity' ? `${value.toFixed(1)}x` : String(value);
     });
     q(`[data-toggle="${key}"]`).forEach((btn) => {
       btn.classList.toggle('active', Boolean(value));

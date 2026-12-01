@@ -12,10 +12,12 @@ export const MOVE_MODE = {
 };
 
 export class PlayerController {
-  constructor({ camera, maze, input }) {
+  // look: 시점 회전 도구(MouseLook) — Q/E 키 회전에 사용
+  constructor({ camera, maze, input, look = null }) {
     this.camera = camera;
     this.maze = maze;
     this.input = input;
+    this.look = look;
 
     // 프레임마다 재사용하는 벡터
     this._forward = new THREE.Vector3();
@@ -78,6 +80,10 @@ export class PlayerController {
   // 한 프레임 진행 — playing 상태에서만 호출됩니다.
   update(dt) {
     const { input, camera } = this;
+
+    // 0) Q/E 키로 좌우 회전 (마우스 없이도 방향 전환 가능)
+    const turn = (input.isDown('KeyE') ? 1 : 0) - (input.isDown('KeyQ') ? 1 : 0);
+    if (turn && this.look) this.look.rotate(turn * PLAYER.TURN_SPEED * dt);
 
     // 1) 입력 방향
     const forward = camera.getWorldDirection(this._forward);

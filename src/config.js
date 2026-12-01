@@ -37,6 +37,7 @@ export const PLAYER = {
   WHEEL_MAX: 4.5,
   WHEEL_SPEED: 3.4,
   WHEEL_DAMPING: 0.06, // 1초 후 남는 관성 비율
+  TURN_SPEED: 2.2, // Q/E 키 회전 속도 (rad/s)
 };
 
 // 스태미나

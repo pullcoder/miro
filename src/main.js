@@ -20,6 +20,7 @@ import { Settings, SettingsPanel } from './Settings.js';
 import { AudioManager } from './AudioManager.js';
 import { PostFX } from './PostFX.js';
 import { CinematicCamera } from './CinematicCamera.js';
+import { MouseLook } from './MouseLook.js';
 
 // ── 1. 렌더러·씬·카메라 ───────────────────────────────────────
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -51,7 +52,13 @@ const input = new InputController({
   isActive: () => gameState.isPlaying(),
   wheelStep: PLAYER.WHEEL_STEP,
 });
-const player = new PlayerController({ camera, maze, input });
+// 드래그 시점 조작(포인터 잠금 대안) — 드래그 모드로 플레이 중일 때만 동작
+const mouseLook = new MouseLook({
+  camera,
+  element: renderer.domElement,
+  isActive: () => gameState.isPlaying() && settings.get('controlMode') === 'drag',
+});
+const player = new PlayerController({ camera, maze, input, look: mouseLook });
 const hud = new HUD();
 const audio = new AudioManager();
 const postFX = new PostFX({ renderer, scene, camera });
@@ -100,9 +107,15 @@ const APPLY_SETTING = {
   muted: (v) => audio.setVolumes({ muted: v }),
   brightness: (v) => { renderer.toneMappingExposure = v; },
   effects: (v) => postFX.setEnabled(v),
+  controlMode: (v) => { document.body.dataset.control = v; }, // CSS가 드래그 모드 커서를 바꿈
+  mouseSensitivity: (v) => {
+    controls.pointerSpeed = v;
+    mouseLook.sensitivity = v;
+  },
 };
 settings.subscribe((key, value) => APPLY_SETTING[key]?.(value));
 new SettingsPanel(document.getElementById('settings-panel'), settings);
+new SettingsPanel(document.getElementById('start-controls'), settings); // 시작 화면의 조작 방식 선택
 
 // ── 4. 게임 흐름 ──────────────────────────────────────────────
 // 별점 기준 시간: 최단 경로(+시작 아치까지 1칸)를 걷기 속도로 걸은 시간의 배수
@@ -132,11 +145,26 @@ function loadDifficulty(key) {
 function selectDifficulty(key) {
   if (gameState.current !== 'menu') return;
   loadDifficulty(key);
-  requestLock();
+  enterPlay();
 }
 
 function resume() {
-  if (gameState.current === 'paused') requestLock();
+  if (gameState.current === 'paused') enterPlay();
+}
+
+// 플레이 시작·재개
+//  - 잠금 모드: 포인터 잠금을 요청하고, 브라우저가 허용하면('lock' 이벤트) playing으로
+//  - 드래그 모드: 잠금 없이 바로 playing으로
+function enterPlay() {
+  if (settings.get('controlMode') === 'drag') gameState.set('playing');
+  else requestLock();
+}
+
+// 일시정지 (ESC 외에 P 키, 드래그 모드의 ESC도 여기로)
+function pause() {
+  if (!gameState.isPlaying()) return;
+  if (document.pointerLockElement) controls.unlock(); // 'unlock' 이벤트가 paused로 전환
+  else gameState.set('paused');
 }
 
 // 일시정지 → 메인 화면, 클리어 → 새 도전 (둘 다 시작 화면으로)
@@ -146,28 +174,49 @@ function returnToMenu() {
   gameState.set('menu');
 }
 
-// 마우스 시점 잠금 요청. 실제 상태 전환은 잠금이 허용된 뒤('lock' 이벤트) 일어납니다.
+// ── 포인터 잠금 요청과 실패 처리 ─────────────────────────────
+// 브라우저는 잠금이 풀린 직후(약 1초) 다시 잠그는 것을 거절합니다. 이건 잠시 기다리면 되는 경우이고,
+// 그 외의 실패는 미리보기 창·임베드 페이지처럼 잠금 자체가 막힌 환경이므로 드래그 모드로 전환합니다.
+const RELOCK_COOLDOWN_MS = 1500;
+let lastUnlockAt = 0;
+let lockPending = false;
+
 function requestLock() {
   if (typeof document.body.requestPointerLock !== 'function') {
-    hud.showNotice('이 브라우저는 마우스 잠금을 지원하지 않습니다. Chrome 또는 Edge에서 열어 주세요.');
+    fallbackToDrag('이 브라우저는 마우스 잠금을 지원하지 않아');
     return;
   }
+  lockPending = true;
   try {
     const result = document.body.requestPointerLock();
-    // 최신 브라우저는 Promise를 돌려주고, ESC 직후 등에는 거절합니다.
-    result?.catch?.(() => hud.showNotice('마우스 잠금이 거절되었습니다. 1초쯤 뒤에 다시 클릭해 주세요.'));
+    result?.catch?.(handleLockFailure); // 최신 브라우저는 Promise로 거절을 알립니다.
   } catch {
-    hud.showNotice('마우스 잠금을 시작할 수 없습니다. 페이지를 한 번 클릭한 뒤 다시 시도해 주세요.');
+    handleLockFailure();
   }
 }
 
-document.addEventListener('pointerlockerror', () => {
-  hud.showNotice('마우스 잠금이 차단되었습니다. 미리보기 창이 아닌 일반 브라우저 탭에서 열어 주세요.', 6000);
-});
+function handleLockFailure() {
+  if (!lockPending) return; // Promise 거절과 pointerlockerror가 둘 다 와도 한 번만 처리
+  lockPending = false;
+  if (performance.now() - lastUnlockAt < RELOCK_COOLDOWN_MS) {
+    hud.showNotice('방금 마우스 잠금이 풀려서 브라우저가 잠시 막았습니다. 1초 뒤에 다시 시도해 주세요.');
+  } else {
+    fallbackToDrag('마우스 잠금이 차단된 환경이라');
+  }
+}
+
+function fallbackToDrag(reason) {
+  settings.set('controlMode', 'drag');
+  hud.showNotice(`${reason} 드래그 방식으로 바꿨습니다. 왼쪽 버튼을 누른 채 끌어서 시점을 돌리세요 (Q/E 키로도 회전).`, 7000);
+  if (gameState.is('menu', 'paused')) gameState.set('playing');
+}
+
+document.addEventListener('pointerlockerror', handleLockFailure);
 
 // ── 5. 상태 ↔ 화면 · 포인터 잠금 동기화 ───────────────────────
 gameState.subscribe((state, previous) => {
   hud.setState(state);
+  if (state !== 'playing') input.clear(); // 정지·메뉴로 갈 때 눌려 있던 키 해제
   audio.setActive(state === 'playing');
   environment.setAerial(state === 'menu');
 
@@ -179,10 +228,12 @@ gameState.subscribe((state, previous) => {
 });
 
 controls.addEventListener('lock', () => {
+  lockPending = false;
   if (gameState.is('menu', 'paused')) gameState.set('playing');
 });
 
 controls.addEventListener('unlock', () => {
+  lastUnlockAt = performance.now();
   input.clear();
   if (gameState.current === 'playing') gameState.set('paused');
 });
@@ -209,6 +260,7 @@ input.on('jump', () => {
   if (gameState.isPlaying() && player.jump()) audio.jump();
 });
 input.on('toggleMinimap', () => hud.toggleMinimap());
+input.on('pause', pause);
 input.on('selectDifficulty', (key) => selectDifficulty(key));
 input.on('toggleMute', () => {
   settings.set('muted', !settings.get('muted'));
@@ -250,6 +302,7 @@ window.addEventListener('pagehide', () => {
   loop.stop();
   input.dispose();
   controls.dispose();
+  mouseLook.dispose();
   resources.disposeAll();
   postFX.dispose();
   renderer.dispose();
