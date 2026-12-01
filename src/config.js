@@ -7,12 +7,17 @@ export const MAZE = {
   EXIT_RADIUS: 2.2, // 출구 중심에서 이 거리 안에 들어오면 탈출
 };
 
-// 난이도 — 게임마다 이 크기로 무작위 미로를 새로 만듭니다 (MazeGenerator.js, 크기는 홀수).
+// 난이도
+//  - 초급·중급·고급: 맵 번호(seed)를 고정해 항상 같은 미로 → 기록을 공정하게 비교하고 단축하는 재미
+//    (경로 길이가 상위 30~40%인 맵을 골라 너무 쉽거나 길지 않게, 출구 방향은 난이도마다 다르게)
+//  - 랜덤: 매번 새 미로. 크기도 RANDOM_SIZES 중에서 맵 번호로 정해지므로 번호 하나로 같은 미로를 재현
 export const DIFFICULTIES = {
-  beginner: { label: '초급', size: 25 },
-  intermediate: { label: '중급', size: 33 },
-  advanced: { label: '고급', size: 41 },
+  beginner: { label: '초급', size: 25, seed: 100000 }, // 경로 64칸, 출구 위쪽
+  intermediate: { label: '중급', size: 33, seed: 100013 }, // 경로 92칸, 출구 왼쪽
+  advanced: { label: '고급', size: 41, seed: 100018 }, // 경로 112칸, 출구 오른쪽
+  random: { label: '랜덤', random: true },
 };
+export const RANDOM_SIZES = [25, 33, 41];
 
 // 셀 종류
 export const CELL = {

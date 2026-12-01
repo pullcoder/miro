@@ -1,6 +1,6 @@
 // 미로 메시 생성(무작위 미로), 벽·바닥 재질, 충돌 데이터
 import * as THREE from 'three';
-import { MAZE, CELL, DIFFICULTIES, WALL_MATERIALS, FLOOR_MATERIALS } from './config.js';
+import { MAZE, CELL, DIFFICULTIES, RANDOM_SIZES, WALL_MATERIALS, FLOOR_MATERIALS } from './config.js';
 import { generateMaze, randomSeed } from './MazeGenerator.js';
 
 const { CELL_SIZE, WALL_HEIGHT, EXIT_RADIUS } = MAZE;
@@ -186,6 +186,11 @@ const BEAM_FRAGMENT = /* glsl */ `
   }
 `;
 
+// 랜덤 모드의 크기: 맵 번호로 정해지므로 같은 번호면 같은 크기
+export function randomSizeFor(seed) {
+  return RANDOM_SIZES[seed % RANDOM_SIZES.length];
+}
+
 // ── 미로 ──────────────────────────────────────────────────────
 
 export class Maze {
@@ -249,11 +254,15 @@ export class Maze {
 
   // ── 미로 생성 ────────────────────────────────────────────────
 
-  // 난이도의 크기로 무작위 미로를 만듭니다. seed를 주면 같은 미로를 다시 만듭니다.
-  load(key, seed = randomSeed()) {
+  // 난이도에 맞는 미로를 만듭니다.
+  //  - 초급·중급·고급: 고정된 맵 번호 → 항상 같은 미로
+  //  - 랜덤: 새 맵 번호(또는 넘겨받은 번호)로 만들고, 크기도 번호로 정합니다
+  load(key, seed) {
     const difficulty = DIFFICULTIES[key];
     if (!difficulty) throw new Error(`알 수 없는 난이도: ${key}`);
-    const data = generateMaze({ size: difficulty.size, seed });
+    const mapSeed = difficulty.random ? (seed ?? randomSeed()) : difficulty.seed;
+    const size = difficulty.random ? randomSizeFor(mapSeed) : difficulty.size;
+    const data = generateMaze({ size, seed: mapSeed });
 
     this.resources.clearGroup(this.group, 'maze-level');
     const own = this.resources.scoped('maze-level');
@@ -261,7 +270,8 @@ export class Maze {
     this.exitLight = null;
 
     this.key = key;
-    this.label = difficulty.label;
+    this.label = difficulty.random ? `${difficulty.label} ${size}×${size}` : difficulty.label;
+    this.isRandom = Boolean(difficulty.random);
     this.seed = data.seed;
     this.exitSide = data.exitSide;
     this.grid = data.grid;

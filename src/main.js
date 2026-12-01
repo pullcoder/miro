@@ -77,6 +77,8 @@ const loop = new GameLoop({
       par3,
       isNewBest: result.isNewBest,
       previousBest: result.previousBest,
+      isRandom: maze.isRandom,
+      clears: result.record.clears,
       summary: `${maze.label} 맵 #${maze.seed} · ${environment.preset.label} · 종료 시각 ${environment.clockText}`,
     });
     hud.setRecords(save.records);
@@ -145,6 +147,7 @@ function loadDifficulty(key) {
 function selectDifficulty(key) {
   if (gameState.current !== 'menu') return;
   loadDifficulty(key);
+  if (maze.isRandom) hud.showNotice(`이번 미로: ${maze.cols}×${maze.rows} · 맵 #${maze.seed}`, 3000);
   enterPlay();
 }
 

@@ -3,17 +3,15 @@
 // 사생활 보호 모드나 저장소 차단 환경에서는 읽기·쓰기가 실패할 수 있으므로
 // 모든 접근을 try/catch로 감싸고, 실패해도 게임은 정상 동작합니다.
 
-const STORAGE_KEY = 'miro.records.v1';
-const LEGACY_KEY = 'miro.save.v1'; // 이전 버전(설정+기록 통합 저장)
+// v2: 초급·중급·고급이 고정 맵으로 바뀌어, 다른 미로에서 세운 이전 기록(v1)과는 비교하지 않습니다.
+const STORAGE_KEY = 'miro.records.v2';
 
 export class SaveData {
   constructor() {
     this.records = {};
     try {
-      const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_KEY);
-      const parsed = raw ? JSON.parse(raw) : null;
-      // 새 형식은 기록 객체 자체, 이전 형식은 { records } 안에 있음
-      const records = parsed?.records ?? parsed ?? {};
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const records = raw ? JSON.parse(raw) ?? {} : {};
       for (const [key, rec] of Object.entries(records)) {
         if (typeof rec?.bestTime === 'number' && Number.isFinite(rec.bestTime)) this.records[key] = rec;
       }

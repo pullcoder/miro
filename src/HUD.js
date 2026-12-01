@@ -131,7 +131,8 @@ export class HUD {
     this.updatePlayer(playerStatus);
   }
 
-  showClearResult({ summary, elapsed, stars, par3, isNewBest, previousBest }) {
+  // isRandom: 랜덤 미로는 매번 달라 기록 비교가 의미 없으므로 몇 번째 탈출인지 보여줍니다.
+  showClearResult({ summary, elapsed, stars, par3, isNewBest, previousBest, isRandom, clears }) {
     const { el } = this;
     el.clearSummary.textContent = summary;
     el.clearTime.textContent = `탈출 기록: ${elapsed.toFixed(1)}초`;
@@ -145,20 +146,23 @@ export class HUD {
       return s;
     }));
 
-    el.clearBest.classList.toggle('new-best', isNewBest);
-    el.clearBest.textContent = isNewBest
+    el.clearBest.classList.toggle('new-best', !isRandom && isNewBest);
+    el.clearBest.textContent = isRandom ? `🎲 랜덤 미로 ${clears}번째 탈출`
+      : isNewBest
       ? (previousBest === null ? '🏆 첫 기록!' : `🏆 신기록! (이전 ${previousBest.toFixed(1)}초)`)
       : `최고 기록: ${previousBest.toFixed(1)}초`;
     el.clearGoal.textContent = stars < 3 ? `★★★ 목표: ${Math.ceil(par3)}초 이내 탈출` : '최고 등급 달성!';
   }
 
-  // 시작 화면의 난이도 버튼에 최고 기록을 표시합니다.
+  // 시작 화면의 난이도 버튼에 최고 기록을 표시합니다. (랜덤은 미로가 매번 달라 탈출 횟수를 표시)
   setRecords(records) {
+    const starText = (n) => `${'★'.repeat(n)}${'☆'.repeat(3 - n)}`;
     document.querySelectorAll('[data-best]').forEach((node) => {
-      const rec = records[node.dataset.best];
-      node.textContent = rec
-        ? `${'★'.repeat(rec.bestStars)}${'☆'.repeat(3 - rec.bestStars)} ${rec.bestTime.toFixed(1)}초`
-        : '기록 없음';
+      const key = node.dataset.best;
+      const rec = records[key];
+      if (!rec) node.textContent = '기록 없음';
+      else if (key === 'random') node.textContent = `탈출 ${rec.clears}회 · 최고 ${starText(rec.bestStars)}`;
+      else node.textContent = `${starText(rec.bestStars)} ${rec.bestTime.toFixed(1)}초`;
     });
   }
 

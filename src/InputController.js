@@ -13,6 +13,7 @@ const KEY_ACTIONS = {
   Digit1: ['selectDifficulty', 'beginner'],
   Digit2: ['selectDifficulty', 'intermediate'],
   Digit3: ['selectDifficulty', 'advanced'],
+  Digit4: ['selectDifficulty', 'random'],
   BracketLeft: ['speedDown'],
   BracketRight: ['speedUp'],
   Minus: ['brightnessDown'],
