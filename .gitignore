@@ -1,3 +1,32 @@
+# ── 설치·빌드 결과 (GitHub Actions가 새로 만듦) ──
 node_modules/
 dist/
+.vite/
+
+# ── 개인 작업 파일 ──
+# 이전 버전 원본 (miro1~4.html, create_maze*.py)
 demo/
+# 개인 실행 메모
+request.md
+# 사용하지 않는 초기 골격 (실제 코드는 GameLoop.js, GameState.js)
+src/game-loop.js
+src/game-state.js
+
+# ── 로그 ──
+*.log
+npm-debug.log*
+
+# ── 환경 변수·비밀값 (Supabase 키 등을 넣게 될 경우 대비) ──
+.env
+.env.*
+*.local
+
+# ── 운영체제·편집기 ──
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# ── Claude Code 로컬 설정 ──
+.claude/
