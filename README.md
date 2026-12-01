@@ -13,6 +13,23 @@ Three.js로 만든 1인칭 3D 미로 게임입니다. 프레임워크·물리 �
 
 `index.html`을 더블클릭해서(`file://`) 열면 브라우저 보안 정책 때문에 모듈 파일이 차단되어 동작하지 않습니다.
 
+## GitHub Pages 배포
+
+`main`(또는 `master`) 브랜치에 push하면 [.github/workflows/deploy.yml](.github/workflows/deploy.yml)이 빌드해서 자동으로 배포합니다.
+
+1. GitHub에서 새 저장소를 만듭니다 (README 등은 추가하지 않은 빈 저장소).
+2. 이 폴더에서 저장소를 연결하고 올립니다.
+   ```
+   git remote add origin https://github.com/아이디/저장소이름.git
+   git push -u origin master
+   ```
+3. 저장소의 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 바꿉니다.
+4. **Actions** 탭에서 배포가 끝나면(1~2분) `https://아이디.github.io/저장소이름/`에서 플레이할 수 있습니다.
+
+이후에는 push할 때마다 자동으로 다시 배포됩니다. 빌드가 상대 경로(`base: './'`)라 저장소 이름을 설정할 필요가 없습니다.
+
+기록과 설정은 플레이하는 사람의 브라우저(`localStorage`)에 각자 저장됩니다.
+
 ## 조작
 
 | 키 | 동작 |
