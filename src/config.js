@@ -7,6 +7,13 @@ export const MAZE = {
   EXIT_RADIUS: 2.2, // 출구 중심에서 이 거리 안에 들어오면 탈출
 };
 
+// 난이도 — 게임마다 이 크기로 무작위 미로를 새로 만듭니다 (MazeGenerator.js, 크기는 홀수).
+export const DIFFICULTIES = {
+  beginner: { label: '초급', size: 25 },
+  intermediate: { label: '중급', size: 33 },
+  advanced: { label: '고급', size: 41 },
+};
+
 // 셀 종류
 export const CELL = {
   PATH: 0,

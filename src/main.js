@@ -70,7 +70,7 @@ const loop = new GameLoop({
       par3,
       isNewBest: result.isNewBest,
       previousBest: result.previousBest,
-      summary: `${maze.label} (${maze.cols}×${maze.rows}) · ${environment.preset.label} · 종료 시각 ${environment.clockText}`,
+      summary: `${maze.label} 맵 #${maze.seed} · ${environment.preset.label} · 종료 시각 ${environment.clockText}`,
     });
     hud.setRecords(save.records);
     // 순서 중요: 상태를 먼저 cleared로 바꿔야 unlock 이벤트가 paused로 덮어쓰지 않습니다.
@@ -121,15 +121,14 @@ function resetRun() {
   hud.resetRun(player.status);
 }
 
+// 난이도 크기로 새 무작위 미로를 만들고 도전을 준비합니다.
 function loadDifficulty(key) {
-  if (maze.key !== key) {
-    maze.load(key);
-    hud.setDifficulty(maze);
-  }
+  maze.load(key);
+  hud.setDifficulty(maze);
   resetRun();
 }
 
-// 시작 화면: 난이도를 고르면 미로를 만들고 바로 시작합니다.
+// 시작 화면: 난이도를 고르면 새 미로를 만들고 바로 시작합니다 (같은 난이도도 매번 다른 미로).
 function selectDifficulty(key) {
   if (gameState.current !== 'menu') return;
   loadDifficulty(key);
@@ -258,7 +257,7 @@ window.addEventListener('pagehide', () => {
 });
 
 // ── 8. 시작 ───────────────────────────────────────────────────
-// 시작 화면 뒤 시네마틱 배경용으로 초급 미로를 미리 만들어 둡니다.
+// 시작 화면 뒤 시네마틱 배경용 미로 (난이도를 고르면 새 미로로 바뀝니다)
 loadDifficulty('beginner');
 hud.setRecords(save.records);
 loop.start();

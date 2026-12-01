@@ -90,7 +90,7 @@ export class HUD {
   }
 
   setDifficulty(maze) {
-    this.el.diffText.textContent = `${maze.label} (${maze.cols}×${maze.rows})`;
+    this.el.diffText.textContent = `${maze.label} · 맵 #${maze.seed}`;
     this.#renderMinimapBase(maze);
   }
 

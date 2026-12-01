@@ -1,7 +1,7 @@
-// 미로 메시 생성, 벽·바닥 재질, 충돌 데이터
+// 미로 메시 생성(무작위 미로), 벽·바닥 재질, 충돌 데이터
 import * as THREE from 'three';
-import { MAZES } from './maze-data.js';
-import { MAZE, CELL, WALL_MATERIALS, FLOOR_MATERIALS } from './config.js';
+import { MAZE, CELL, DIFFICULTIES, WALL_MATERIALS, FLOOR_MATERIALS } from './config.js';
+import { generateMaze, randomSeed } from './MazeGenerator.js';
 
 const { CELL_SIZE, WALL_HEIGHT, EXIT_RADIUS } = MAZE;
 const OUTER_WALL_HEIGHT = WALL_HEIGHT + 0.5;
@@ -211,6 +211,8 @@ export class Maze {
     this.exitWorld = { x: 0, z: 0 };
     this.wallBoxes = [];
     this.pathLength = 0;
+    this.seed = 0; // 맵 번호 — 같은 번호면 같은 미로
+    this.exitSide = 'north';
     this.wallMaterialKey = null;
     this.floorMaterialKey = null;
   }
@@ -247,9 +249,11 @@ export class Maze {
 
   // ── 미로 생성 ────────────────────────────────────────────────
 
-  load(key) {
-    const data = MAZES[key];
-    if (!data) throw new Error(`알 수 없는 난이도: ${key}`);
+  // 난이도의 크기로 무작위 미로를 만듭니다. seed를 주면 같은 미로를 다시 만듭니다.
+  load(key, seed = randomSeed()) {
+    const difficulty = DIFFICULTIES[key];
+    if (!difficulty) throw new Error(`알 수 없는 난이도: ${key}`);
+    const data = generateMaze({ size: difficulty.size, seed });
 
     this.resources.clearGroup(this.group, 'maze-level');
     const own = this.resources.scoped('maze-level');
@@ -257,7 +261,9 @@ export class Maze {
     this.exitLight = null;
 
     this.key = key;
-    this.label = data.label;
+    this.label = difficulty.label;
+    this.seed = data.seed;
+    this.exitSide = data.exitSide;
     this.grid = data.grid;
     this.rows = data.grid.length;
     this.cols = data.grid[0].length;
@@ -294,9 +300,9 @@ export class Maze {
             maxZ: pos.z + CELL_SIZE / 2,
           });
         } else if (cell === CELL.START) {
-          this.#buildArchway(own, pos, 'START', false);
+          this.#buildArchway(own, pos, 'START', false, 'south');
         } else if (cell === CELL.EXIT) {
-          this.#buildArchway(own, pos, 'EXIT', true);
+          this.#buildArchway(own, pos, 'EXIT', true, this.exitSide);
         } else if (cell === CELL.OBELISK) {
           this.#buildObelisk(own, pos);
         }
@@ -308,7 +314,7 @@ export class Maze {
 
     this.startWorld = this.gridToWorld(this.start[0], this.start[1]);
     this.exitWorld = this.gridToWorld(this.exit[0], this.exit[1]);
-    this.pathLength = this.#shortestPathLength();
+    this.pathLength = data.pathLength;
   }
 
   gridToWorld(r, c) {
@@ -365,42 +371,26 @@ export class Maze {
     this.group.add(mesh);
   }
 
-  // 시작→출구 최단 경로 길이(칸 수). 별점 기준 시간 계산에 씁니다.
-  #shortestPathLength() {
-    const { rows, cols, grid } = this;
-    const dist = new Map([[this.start.join(), 0]]);
-    const queue = [this.start];
-    for (let i = 0; i < queue.length; i++) {
-      const [r, c] = queue[i];
-      const d = dist.get(`${r},${c}`);
-      if (r === this.exit[0] && c === this.exit[1]) return d;
-      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nr = r + dr;
-        const nc = c + dc;
-        const key = `${nr},${nc}`;
-        if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
-        if (grid[nr][nc] === CELL.WALL || dist.has(key)) continue;
-        dist.set(key, d + 1);
-        queue.push([nr, nc]);
-      }
-    }
-    return rows + cols; // 경로가 없을 때의 대략값 (데이터 검사로 발생하지 않음을 확인함)
-  }
+  // 입구·출구 아치. 왼쪽·오른쪽 벽에 있는 출구는 90° 돌려 세웁니다.
+  #buildArchway(own, pos, label, isExit, side) {
+    const arch = new THREE.Group();
+    arch.position.set(pos.x, 0, pos.z);
+    arch.rotation.y = side === 'east' || side === 'west' ? Math.PI / 2 : 0;
+    this.group.add(arch);
 
-  #buildArchway(own, pos, label, isExit) {
     const pillarGeo = own(worldBox(0.75, WALL_HEIGHT, 1.3));
     const left = new THREE.Mesh(pillarGeo, this.wallMat);
     const right = new THREE.Mesh(pillarGeo, this.wallMat);
-    left.position.set(pos.x - CELL_SIZE * 0.42, WALL_HEIGHT / 2, pos.z);
-    right.position.set(pos.x + CELL_SIZE * 0.42, WALL_HEIGHT / 2, pos.z);
+    left.position.set(-CELL_SIZE * 0.42, WALL_HEIGHT / 2, 0);
+    right.position.set(CELL_SIZE * 0.42, WALL_HEIGHT / 2, 0);
 
     const lintel = new THREE.Mesh(own(worldBox(CELL_SIZE * 1.15, 1.05, 1.45)), this.wallMat);
-    lintel.position.set(pos.x, WALL_HEIGHT - 0.35, pos.z);
+    lintel.position.set(0, WALL_HEIGHT - 0.35, 0);
 
     for (const m of [left, right, lintel]) m.castShadow = m.receiveShadow = true;
-    this.group.add(left, right, lintel);
+    arch.add(left, right, lintel);
 
-    // 표지판은 스스로 빛나(emissive) 밤에도 읽을 수 있습니다. 출구는 안팎 양면, 시작은 안쪽 한 면.
+    // 표지판은 스스로 빛나(emissive) 밤에도 읽을 수 있습니다. 출구는 안팎 양면, 시작은 바깥쪽 한 면.
     const signGeo = own(new THREE.PlaneGeometry(2.5, 0.62));
     const signTex = own(createSignTexture(label, isExit ? '#d9c96b' : '#a8a294'));
     const signMat = own(new THREE.MeshStandardMaterial({
@@ -411,9 +401,9 @@ export class Maze {
     }));
     for (const offsetZ of isExit ? [0.74, -0.74] : [0.74]) {
       const sign = new THREE.Mesh(signGeo, signMat);
-      sign.position.set(pos.x, WALL_HEIGHT - 0.35, pos.z + offsetZ);
+      sign.position.set(0, WALL_HEIGHT - 0.35, offsetZ);
       if (offsetZ < 0) sign.rotation.y = Math.PI;
-      this.group.add(sign);
+      arch.add(sign);
     }
 
     if (isExit) {
