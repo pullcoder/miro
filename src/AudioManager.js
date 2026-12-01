@@ -12,11 +12,10 @@ const rand = (min, max) => min + Math.random() * (max - min);
 
 // 환경별 배경음 구성
 const AMBIENCE = {
-  spring: { wind: 0.16, drone: 0, reverb: 0.12, birds: true, crickets: true },
-  summer: { wind: 0.12, drone: 0, reverb: 0.1, birds: true, crickets: true },
-  autumn: { wind: 0.24, drone: 0, reverb: 0.12, birds: true, crickets: true },
-  winter: { wind: 0.42, drone: 0, reverb: 0.14, birds: false, crickets: false },
-  cave: { wind: 0.06, drone: 0.22, reverb: 0.55, birds: false, crickets: false, drips: true },
+  spring: { wind: 0.16, reverb: 0.12, birds: true, crickets: true },
+  summer: { wind: 0.12, reverb: 0.1, birds: true, crickets: true },
+  autumn: { wind: 0.24, reverb: 0.12, birds: true, crickets: true },
+  winter: { wind: 0.42, reverb: 0.14, birds: false, crickets: false },
 };
 
 export class AudioManager {
@@ -25,7 +24,7 @@ export class AudioManager {
     this.volumes = { ...AUDIO.DEFAULT_VOLUMES, ...volumes };
     this.envKey = 'spring';
     this.active = false; // 플레이 중인지 (아니면 환경음을 줄임)
-    this.timers = { bird: 2, cricket: 1, drip: 1.5, crackle: 0.2, beacon: 1 };
+    this.timers = { bird: 2, cricket: 1, crackle: 0.2, beacon: 1 };
   }
 
   get isReady() {
@@ -80,7 +79,6 @@ export class AudioManager {
 
     if (amb.birds && daylight > 0.35) tick('bird', 2.5, 7, () => this.#birdSong());
     if (amb.crickets && daylight < 0.2) tick('cricket', 0.8, 1.8, () => this.#cricket());
-    if (amb.drips) tick('drip', 0.8, 3.5, () => this.#drip());
     if (torchLevel > 0.15) tick('crackle', 0.06, 0.4, () => this.#crackle(torchLevel));
     if (this.active && exitPos) tick('beacon', 2.6, 2.6, () => this.#beacon(exitPos));
   }
@@ -180,7 +178,7 @@ export class AudioManager {
     this.#applyAmbience();
   }
 
-  // 계속 흐르는 배경음: 바람(노이즈 + 느린 변조), 동굴 저음
+  // 계속 흐르는 배경음: 바람(노이즈 + 느린 변조)
   #startBeds() {
     const ctx = this.ctx;
 
@@ -210,22 +208,6 @@ export class AudioManager {
     lfo2Depth.gain.value = 0.35;
     lfo2.connect(lfo2Depth).connect(gust.gain);
 
-    this.droneGain = ctx.createGain();
-    this.droneGain.gain.value = 0;
-    const droneFilter = ctx.createBiquadFilter();
-    droneFilter.type = 'lowpass';
-    droneFilter.frequency.value = 180;
-    droneFilter.connect(this.droneGain).connect(this.ambientBus);
-    for (const f of [55, 55.7, 82.4]) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.value = f;
-      const g = ctx.createGain();
-      g.gain.value = 0.18;
-      osc.connect(g).connect(droneFilter);
-      osc.start();
-    }
-
     wind.start();
     lfo1.start();
     lfo2.start();
@@ -246,7 +228,6 @@ export class AudioManager {
     const amb = AMBIENCE[this.envKey];
     const now = this.ctx.currentTime;
     this.windGain.gain.setTargetAtTime(amb.wind, now, 0.8);
-    this.droneGain.gain.setTargetAtTime(amb.drone, now, 0.8);
     this.reverbSend.gain.setTargetAtTime(amb.reverb, now, 0.3);
   }
 
@@ -347,14 +328,6 @@ export class AudioManager {
     for (let i = 0; i < 6; i++) {
       this.#tone({ freq: 4400, dur: 0.022, gain: 0.022, when: i * 0.04, dest });
     }
-  }
-
-  #drip() {
-    const dest = this.#panned(rand(-0.8, 0.8));
-    const f = rand(700, 1300);
-    this.#tone({ freq: f, freqEnd: f * 2.4, dur: 0.07, gain: 0.12, dest });
-    // 동굴 메아리
-    this.#tone({ freq: f, freqEnd: f * 2.4, dur: 0.07, gain: 0.08, dest: this.reverbSend });
   }
 
   #crackle(level) {

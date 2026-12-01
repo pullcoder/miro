@@ -190,11 +190,9 @@ export class Environment {
     this.moonDisc.add(this.moonHalo);
     scene.add(this.sunDisc, this.moonDisc);
 
-    // 밤·동굴에서 시야를 확보하는 휴대 횃불
+    // 밤에 시야를 확보하는 휴대 횃불.
+    // 그림자는 끕니다 — 점광원 그림자는 장면을 6방향으로 매 프레임 다시 그려 가장 비싼 효과입니다.
     this.lantern = shared(new THREE.PointLight(0xffc27a, 0, LIGHTING.LANTERN_DISTANCE, LIGHTING.LANTERN_DECAY));
-    this.lantern.castShadow = true;
-    this.lantern.shadow.mapSize.set(1024, 1024);
-    this.lantern.shadow.bias = -0.001;
     scene.add(this.lantern);
 
     // 미로 바깥 지면
@@ -205,13 +203,9 @@ export class Environment {
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // 계절마다 다시 만드는 장식 (나무, 동굴 구조물, 파티클)
+    // 계절마다 다시 만드는 장식 (나무, 파티클)
     this.group = new THREE.Group();
     scene.add(this.group);
-  }
-
-  get isCave() {
-    return Boolean(this.preset.isCave);
   }
 
   // 메뉴의 공중 시점: 안개를 옅게 해 미로 전체가 보이게 하고, 그림자를 미로 중심에 맞춥니다.
@@ -221,14 +215,14 @@ export class Environment {
     this.updateLighting();
   }
 
-  // 0(밤·동굴) ~ 1(한낮)
+  // 0(밤) ~ 1(한낮)
   get daylight() {
     return this.daylightFactor ?? 1;
   }
 
   // 횃불 세기 0~1 (사운드의 타닥거림 크기에 사용)
   get torchLevel() {
-    return this.lanternBase / (this.isCave ? LIGHTING.CAVE_LANTERN : LIGHTING.LANTERN_MAX);
+    return this.lanternBase / LIGHTING.LANTERN_MAX;
   }
 
   get clockText() {
@@ -236,7 +230,6 @@ export class Environment {
   }
 
   get phaseLabel() {
-    if (this.isCave) return '지하 동굴';
     const h = this.timeHours;
     if (h >= 5 && h < 8) return '새벽·일출';
     if (h >= 8 && h < 12) return '오전';
@@ -256,8 +249,7 @@ export class Environment {
     const own = this.resources.scoped('environment');
 
     this.groundMat.color.setHex(preset.groundColor);
-    if (preset.isCave) this.#buildCave(own);
-    else this.#buildForest(own, preset);
+    this.#buildForest(own, preset);
     this.#buildParticles(own, preset);
 
     this.updateLighting();
@@ -275,7 +267,7 @@ export class Environment {
 
   // 게임 시간 진행 — playing 상태에서만 호출됩니다.
   advanceTime(dt) {
-    if (this.timeScale <= 0 || this.isCave) return;
+    if (this.timeScale <= 0) return;
     this.timeHours = wrapHours(this.timeHours + dt * this.timeScale * TIME.HOURS_PER_SECOND);
     this.updateLighting();
   }
@@ -338,22 +330,6 @@ export class Environment {
     this.moonDisc.position.set(-sx * 1.4, -sy * 1.4, -sz * 1.4);
 
     const uniforms = this.skyMat.uniforms;
-
-    if (preset.isCave) {
-      this.sunLight.intensity = 0.08;
-      this.hemiLight.color.setHex(0x6f8aa3);
-      this.hemiLight.groundColor.setHex(0x2a2d33);
-      this.hemiLight.intensity = LIGHTING.CAVE_HEMI;
-      this.ambientLight.intensity = LIGHTING.CAVE_AMBIENT;
-      uniforms.topColor.value.setHex(preset.nightSkyTop);
-      uniforms.bottomColor.value.setHex(preset.nightSkyBottom);
-      this.fog.color.setHex(0x1c2029);
-      this.fog.density = preset.fogDensity * this.fogScale;
-      this.daylightFactor = 0;
-      this.lanternBase = LIGHTING.CAVE_LANTERN;
-      this.stars.visible = false;
-      return;
-    }
 
     const daylight = THREE.MathUtils.clamp(sy / 45, 0, 1);
     this.daylightFactor = daylight;
@@ -436,68 +412,36 @@ export class Environment {
     this.skyGroup.add(this.stars);
   }
 
-  #buildCave(own) {
-    const ceiling = new THREE.Mesh(
-      own(new THREE.SphereGeometry(155, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.52)),
-      own(new THREE.MeshStandardMaterial({ color: 0x23252a, roughness: 0.95, side: THREE.BackSide })),
-    );
-    ceiling.position.y = -2;
-    this.group.add(ceiling);
-
-    const stalactiteMat = own(new THREE.MeshStandardMaterial({ color: 0x3a3c42, roughness: 0.9 }));
-    const crystalMat = own(new THREE.MeshStandardMaterial({
-      color: 0x56cfe1, emissive: 0x2a8fd0, emissiveIntensity: 2.4, roughness: 0.25,
-    }));
-
-    for (let i = 0; i < 85; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const dist = 12 + Math.random() * 95;
-      const x = Math.cos(angle) * dist;
-      const z = Math.sin(angle) * dist;
-
-      const stalactite = new THREE.Mesh(
-        own(new THREE.ConeGeometry(0.8 + Math.random() * 1.4, 4.5 + Math.random() * 6.0, 6)),
-        stalactiteMat,
-      );
-      stalactite.rotation.x = Math.PI;
-      stalactite.position.set(x, 12 + Math.random() * 8, z);
-      this.group.add(stalactite);
-
-      if (i % 3 === 0) {
-        const crystal = new THREE.Mesh(
-          own(new THREE.OctahedronGeometry(0.75 + Math.random() * 0.9, 0)),
-          crystalMat,
-        );
-        crystal.scale.set(0.7, 1.8, 0.7);
-        crystal.position.set(x, 1.1, z);
-        this.group.add(crystal);
-      }
-    }
-  }
-
+  // 미로 바깥 나무 — 같은 모양이 120그루라 인스턴싱으로 기둥·잎 각각 한 번에 그립니다.
+  // 미로 밖이라 그림자를 만들 필요가 없어 그림자 계산에서 제외합니다.
   #buildForest(own, preset) {
-    const trunkMat = own(new THREE.MeshStandardMaterial({
-      color: preset.trunkColor ?? DEFAULT_TRUNK_COLOR, roughness: 0.92,
-    }));
-    const foliageMat = own(new THREE.MeshStandardMaterial({ color: preset.foliageColor, roughness: 0.88 }));
-    const trunkGeo = own(new THREE.CylinderGeometry(0.45, 0.7, 5.0, 6));
-    const crownGeos = [0, 1, 2].map((k) => own(new THREE.DodecahedronGeometry(3.8 + k * 0.9, 1)));
-
     const count = 120;
+    const trunks = own(new THREE.InstancedMesh(
+      own(new THREE.CylinderGeometry(0.45, 0.7, 5.0, 6)),
+      own(new THREE.MeshStandardMaterial({ color: preset.trunkColor ?? DEFAULT_TRUNK_COLOR, roughness: 0.92 })),
+      count,
+    ));
+    const crowns = own(new THREE.InstancedMesh(
+      own(new THREE.DodecahedronGeometry(3.8, 1)),
+      own(new THREE.MeshStandardMaterial({ color: preset.foliageColor, roughness: 0.88 })),
+      count,
+    ));
+
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const sc = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2;
       const dist = 92 + (i % 8) * 14;
       const tx = Math.cos(angle) * dist;
       const tz = Math.sin(angle) * dist;
-
-      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-      trunk.position.set(tx, 2.5, tz);
-      const crown = new THREE.Mesh(crownGeos[i % 3], foliageMat);
-      crown.position.set(tx, 6.8, tz);
-
-      for (const m of [trunk, crown]) m.castShadow = m.receiveShadow = true;
-      this.group.add(trunk, crown);
+      trunks.setMatrixAt(i, m.makeTranslation(tx, 2.5, tz));
+      const size = 1 + (i % 3) * 0.24; // 원래의 세 가지 크기(3.8 / 4.7 / 5.6)
+      crowns.setMatrixAt(i, m.compose(p.set(tx, 6.8, tz), q, sc.setScalar(size)));
     }
+    trunks.instanceMatrix.needsUpdate = crowns.instanceMatrix.needsUpdate = true;
+    this.group.add(trunks, crowns);
   }
 
   #buildParticles(own, preset) {

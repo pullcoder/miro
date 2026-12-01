@@ -65,7 +65,7 @@ export const RENDER = {
   SUN_ORBIT_RADIUS: 115,
 };
 
-// 계절·동굴 환경 프리셋
+// 계절 환경 프리셋 (파티클 수는 성능을 위해 화면에 필요한 만큼만)
 export const ENV_PRESETS = {
   spring: {
     label: '봄',
@@ -81,7 +81,7 @@ export const ENV_PRESETS = {
     particleColor: 0xffc8dd, // 벚꽃 꽃잎
     particleGlow: 1.0,
     grade: { tint: 0xfff2f4, saturation: 1.08 }, // 화사한 분홍빛
-    particleCount: 420,
+    particleCount: 220,
     particleSize: 0.28,
     particleSpeedY: -0.9,
     sunIntensity: 1.85,
@@ -101,7 +101,7 @@ export const ENV_PRESETS = {
     particleColor: 0xfff3b0, // 햇살 먼지·반딧불
     particleGlow: 2.6, // 반딧불이 빛나도록
     grade: { tint: 0xfff8e6, saturation: 1.15 }, // 쨍한 여름
-    particleCount: 280,
+    particleCount: 160,
     particleSize: 0.28,
     particleSpeedY: 0.25,
     sunIntensity: 2.25,
@@ -121,7 +121,7 @@ export const ENV_PRESETS = {
     particleColor: 0xe86a24, // 단풍 낙엽
     particleGlow: 1.0,
     grade: { tint: 0xffe9d2, saturation: 1.1 }, // 따뜻한 주황
-    particleCount: 460,
+    particleCount: 240,
     particleSize: 0.28,
     particleSpeedY: -1.3,
     sunIntensity: 1.75,
@@ -142,31 +142,11 @@ export const ENV_PRESETS = {
     particleColor: 0xffffff, // 눈발
     particleGlow: 1.0,
     grade: { tint: 0xe8f2ff, saturation: 0.88 }, // 차가운 푸른빛
-    particleCount: 650,
+    particleCount: 320,
     particleSize: 0.34,
     particleSpeedY: -2.1,
     sunIntensity: 1.65,
     fogDensity: 0.017,
-  },
-  cave: {
-    label: '동굴',
-    isCave: true,
-    groundColor: 0x2b2d30,
-    mossColor: 0x2e6f73,
-    daySkyTop: 0x14171c,
-    daySkyBottom: 0x22262e,
-    sunsetSkyTop: 0x19151a,
-    sunsetSkyBottom: 0x2c2228,
-    nightSkyTop: 0x0b0d12,
-    nightSkyBottom: 0x151922,
-    particleColor: 0x72efdd, // 발광 포자
-    particleGlow: 3.2, // 포자가 은은히 빛나도록
-    grade: { tint: 0xe2fbff, saturation: 1.05 }, // 청록 동굴
-    particleCount: 340,
-    particleSize: 0.28,
-    particleSpeedY: 0.35,
-    sunIntensity: 0.15,
-    fogDensity: 0.022,
   },
 };
 
@@ -184,9 +164,6 @@ export const LIGHTING = {
   LANTERN_MAX: 24, // 한밤중 횃불 세기
   LANTERN_DISTANCE: 32,
   LANTERN_DECAY: 1.3,
-  CAVE_HEMI: 0.95,
-  CAVE_AMBIENT: 0.4,
-  CAVE_LANTERN: 28,
 };
 
 // 후처리 — 밝기가 BLOOM_THRESHOLD를 넘는 것(태양, 수정, 출구 빛, 반딧불)만 번집니다.
