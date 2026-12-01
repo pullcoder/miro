@@ -15,13 +15,13 @@ Three.js로 만든 1인칭 3D 미로 게임입니다. 프레임워크·물리 �
 
 ## GitHub Pages 배포
 
-`main`(또는 `master`) 브랜치에 push하면 [.github/workflows/deploy.yml](.github/workflows/deploy.yml)이 빌드해서 자동으로 배포합니다.
+`main` 브랜치에 push하면 [.github/workflows/deploy.yml](.github/workflows/deploy.yml)이 빌드해서 자동으로 배포합니다.
 
 1. GitHub에서 새 저장소를 만듭니다 (README 등은 추가하지 않은 빈 저장소).
 2. 이 폴더에서 저장소를 연결하고 올립니다.
    ```
    git remote add origin https://github.com/아이디/저장소이름.git
-   git push -u origin master
+   git push -u origin main
    ```
 3. 저장소의 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 바꿉니다.
 4. **Actions** 탭에서 배포가 끝나면(1~2분) `https://아이디.github.io/저장소이름/`에서 플레이할 수 있습니다.
