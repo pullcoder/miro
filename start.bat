@@ -2,6 +2,12 @@
 rem Double-click to start the maze game in your browser.
 cd /d "%~dp0"
 
+rem Prefer the Vite dev server when dependencies are installed (npm install).
+if exist "node_modules\.bin\vite.cmd" (
+  call npm run dev
+  goto :end
+)
+
 where node >nul 2>nul
 if %errorlevel%==0 (
   node server.mjs 8000 --open
