@@ -1,166 +1,146 @@
-// 미로 메시 생성, 벽 디자인(재질·색상·모양), 충돌 데이터
+// 미로 메시 생성, 벽·바닥 재질, 충돌 데이터
 import * as THREE from 'three';
 import { MAZES } from './maze-data.js';
-import {
-  MAZE, CELL, WALL_STYLES, WALL_SHAPES, DEFAULT_WALL_STYLE, DEFAULT_WALL_SHAPE,
-} from './config.js';
+import { MAZE, CELL, WALL_MATERIALS, FLOOR_MATERIALS } from './config.js';
 
 const { CELL_SIZE, WALL_HEIGHT, EXIT_RADIUS } = MAZE;
+const OUTER_WALL_HEIGHT = WALL_HEIGHT + 0.5;
+
+// ── 표면 텍스처 생성 ───────────────────────────────────────────
+// 벽돌·블록·타일은 모두 '줄눈으로 나뉜 블록 격자'라 생성기 하나로 만들고 config의 값만 바꿉니다.
+// 결과: 색(albedo) + 노멀(요철) + 거칠기 맵. 512px로 화질과 GPU 메모리(맵당 약 1.4MB)를 절충합니다.
+
 const TEX_SIZE = 512;
-const rand = (min, max) => min + Math.random() * (max - min);
-const gray = (v, a = 1) => `rgba(${v | 0}, ${v | 0}, ${v | 0}, ${a})`;
 
-// ── 절차적 텍스처 ──────────────────────────────────────────────
-// 색(albedo)은 밝은 무채색으로 그려 재질 color가 그대로 보이게 하고,
-// 범프(높낮이)는 밝을수록 튀어나온 것으로 그립니다.
+function hexToRgb(hex) {
+  return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+}
 
-function fillBlocks(c, b, rows, cols, { gap = 6, stagger = true, lo = 175, hi = 225, speckles = 55 }) {
-  const rh = TEX_SIZE / rows;
-  const cw = TEX_SIZE / cols;
-  for (let r = 0; r < rows; r++) {
-    const offset = stagger ? (r % 2) * (cw * 0.5) : 0;
-    for (let col = -1; col <= cols; col++) {
-      const x = col * cw + offset + gap / 2;
-      const y = r * rh + gap / 2;
-      const w = cw - gap;
-      const h = rh - gap;
+function makeDataTexture(data, srgb, anisotropy) {
+  const tex = new THREE.DataTexture(data, TEX_SIZE, TEX_SIZE, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = anisotropy;
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
-      c.fillStyle = gray(rand(lo, hi));
-      c.fillRect(x, y, w, h);
-      b.fillStyle = gray(rand(180, 225));
-      b.fillRect(x, y, w, h);
+export function generateSurface(spec, anisotropy = 4) {
+  const N = TEX_SIZE;
+  const color = new Uint8ClampedArray(N * N * 4);
+  const height = new Float32Array(N * N);
+  const isMortar = new Uint8Array(N * N).fill(1);
+  const wrap = (v) => ((v % N) + N) % N;
 
-      for (let i = 0; i < speckles; i++) {
-        const nx = x + Math.random() * w;
-        const ny = y + Math.random() * h;
-        const rad = rand(1, 4.8);
-        c.fillStyle = Math.random() > 0.5 ? gray(255, 0.1) : gray(20, 0.14);
-        c.beginPath(); c.arc(nx, ny, rad, 0, Math.PI * 2); c.fill();
-        b.fillStyle = Math.random() > 0.5 ? gray(255, 0.22) : gray(0, 0.25);
-        b.beginPath(); b.arc(nx, ny, rad, 0, Math.PI * 2); b.fill();
+  // 1) 줄눈: 약간의 얼룩이 있는 바탕
+  const [mr, mg, mb] = hexToRgb(spec.mortar);
+  for (let i = 0; i < N * N; i++) {
+    const n = (Math.random() - 0.5) * 18;
+    color[i * 4] = mr + n;
+    color[i * 4 + 1] = mg + n;
+    color[i * 4 + 2] = mb + n;
+    color[i * 4 + 3] = 255;
+    height[i] = 0.08 + Math.random() * 0.06;
+  }
+
+  // 2) 블록: 블록마다 색·밝기·기울기를 다르게 하고, 모서리는 둥글게, 가끔 모서리가 깨진 블록
+  const bh = N / spec.rows;
+  const bw = N / spec.cols;
+  for (let r = 0; r < spec.rows; r++) {
+    const offset = spec.stagger && r % 2 ? bw / 2 : 0;
+    for (let c = -1; c <= spec.cols; c++) {
+      const x0 = Math.round(c * bw + offset + spec.gap / 2);
+      const y0 = Math.round(r * bh + spec.gap / 2);
+      const w = Math.round(bw - spec.gap);
+      const h = Math.round(bh - spec.gap);
+
+      const [br, bg, bb] = hexToRgb(spec.palette[Math.floor(Math.random() * spec.palette.length)]);
+      const tone = 1 + (Math.random() - 0.5) * 2 * spec.variation;
+      const gradX = (Math.random() - 0.5) * spec.variation * 1.2; // 블록 안에서 은은한 색 변화
+      const gradY = (Math.random() - 0.5) * spec.variation * 1.2;
+      const chip = Math.random() < spec.chipChance
+        ? { cx: Math.random() < 0.5 ? 0 : w - 1, cy: Math.random() < 0.5 ? 0 : h - 1, rad: 3 + Math.random() * 5 }
+        : null;
+
+      for (let py = 0; py < h; py++) {
+        for (let px = 0; px < w; px++) {
+          if (chip && Math.hypot(px - chip.cx, py - chip.cy) < chip.rad) continue;
+          const X = wrap(x0 + px);
+          const Y = wrap(y0 + py);
+          const i = Y * N + X;
+
+          const edge = Math.min(px, py, w - 1 - px, h - 1 - py);
+          const bev = Math.min(1, edge / Math.max(1, spec.bevel));
+          const smooth = bev * bev * (3 - 2 * bev);
+          const grain = (Math.random() - 0.5) * 0.08;
+          height[i] = 0.4 + 0.55 * smooth + grain * 0.4;
+          isMortar[i] = 0;
+
+          const k = tone * (1 + gradX * (px / w - 0.5) + gradY * (py / h - 0.5)) * (0.86 + 0.14 * smooth);
+          const speck = (Math.random() - 0.5) * 22;
+          color[i * 4] = br * k + speck;
+          color[i * 4 + 1] = bg * k + speck;
+          color[i * 4 + 2] = bb * k + speck;
+        }
       }
     }
   }
+
+  // 3) 노멀 맵: 높이 차이(좌우·상하)에서 표면 기울기를 계산
+  //    DataTexture는 0번째 줄이 텍스처 아래쪽(v=0)이므로 y 방향 부호를 그대로 씁니다.
+  const normal = new Uint8ClampedArray(N * N * 4);
+  const rough = new Uint8ClampedArray(N * N * 4);
+  const s = spec.normalStrength;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      const dx = height[y * N + wrap(x + 1)] - height[y * N + wrap(x - 1)];
+      const dy = height[wrap(y + 1) * N + x] - height[wrap(y - 1) * N + x];
+      let nx = -dx * s;
+      let ny = -dy * s;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len; ny /= len; nz /= len;
+      normal[i * 4] = (nx * 0.5 + 0.5) * 255;
+      normal[i * 4 + 1] = (ny * 0.5 + 0.5) * 255;
+      normal[i * 4 + 2] = (nz * 0.5 + 0.5) * 255;
+      normal[i * 4 + 3] = 255;
+
+      // 거칠기는 G 채널을 씁니다 (Three.js 규칙). 줄눈은 더 거칠게.
+      const base = isMortar[i] ? spec.mortarRoughness : spec.roughness;
+      const g = Math.min(1, Math.max(0, base + (Math.random() - 0.5) * 0.06)) * 255;
+      rough[i * 4] = rough[i * 4 + 1] = rough[i * 4 + 2] = g;
+      rough[i * 4 + 3] = 255;
+    }
+  }
+
+  return {
+    map: makeDataTexture(color, true, anisotropy),
+    normalMap: makeDataTexture(normal, false, anisotropy),
+    roughnessMap: makeDataTexture(rough, false, anisotropy),
+  };
 }
 
-const PATTERNS = {
-  brick(c, b) {
-    fillBlocks(c, b, 7, 3, {});
-  },
+// ── 지오메트리 ────────────────────────────────────────────────
 
-  ashlar(c, b) {
-    fillBlocks(c, b, 4, 2, { gap: 4, lo: 190, hi: 230, speckles: 120 });
-  },
-
-  cobble(c, b) {
-    for (let i = 0; i < 170; i++) {
-      const x = Math.random() * TEX_SIZE;
-      const y = Math.random() * TEX_SIZE;
-      const rx = rand(16, 38);
-      const ry = rx * rand(0.6, 1.0);
-      const rot = Math.random() * Math.PI;
-      // 가장자리가 반복되어도 이음새가 안 보이도록 9방향으로 복제해서 그립니다.
-      for (const dx of [-TEX_SIZE, 0, TEX_SIZE]) {
-        for (const dy of [-TEX_SIZE, 0, TEX_SIZE]) {
-          c.fillStyle = gray(rand(165, 230));
-          c.beginPath(); c.ellipse(x + dx, y + dy, rx, ry, rot, 0, Math.PI * 2); c.fill();
-          const g = b.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rx);
-          g.addColorStop(0, gray(235)); g.addColorStop(1, gray(120));
-          b.fillStyle = g;
-          b.beginPath(); b.ellipse(x + dx, y + dy, rx, ry, rot, 0, Math.PI * 2); b.fill();
-        }
-      }
+// 실제 크기에 맞춰 UV를 늘린 상자 — 기둥처럼 좁은 면에서도 벽돌 크기가 일정하게 보입니다.
+// (텍스처 한 장 = 가로 CELL_SIZE, 세로 WALL_HEIGHT)
+function worldBox(w, h, d) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const uv = geo.attributes.uv;
+  // BoxGeometry 면 순서: +x, -x, +y, -y, +z, -z (면마다 정점 4개)
+  const faceSize = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) {
+    const [fu, fv] = faceSize[f];
+    for (let v = f * 4; v < f * 4 + 4; v++) {
+      uv.setXY(v, uv.getX(v) * (fu / CELL_SIZE), uv.getY(v) * (fv / WALL_HEIGHT));
     }
-  },
-
-  plank(c, b) {
-    const cols = 6;
-    const cw = TEX_SIZE / cols;
-    for (let i = 0; i < cols; i++) {
-      const x = i * cw + 2;
-      c.fillStyle = gray(rand(180, 225));
-      c.fillRect(x, 0, cw - 4, TEX_SIZE);
-      b.fillStyle = gray(210);
-      b.fillRect(x, 0, cw - 4, TEX_SIZE);
-      // 나뭇결
-      for (let k = 0; k < 14; k++) {
-        const gx = x + Math.random() * (cw - 8);
-        c.strokeStyle = gray(rand(90, 140), 0.35);
-        c.lineWidth = rand(0.8, 2.2);
-        c.beginPath();
-        for (let y = 0; y <= TEX_SIZE; y += 16) {
-          const wx = gx + Math.sin(y * 0.02 + k) * 3;
-          if (y === 0) c.moveTo(wx, y); else c.lineTo(wx, y);
-        }
-        c.stroke();
-      }
-      // 옹이
-      if (Math.random() > 0.4) {
-        const ky = Math.random() * TEX_SIZE;
-        c.fillStyle = gray(100, 0.5);
-        c.beginPath(); c.ellipse(x + cw / 2, ky, 6, 11, 0, 0, Math.PI * 2); c.fill();
-      }
-    }
-  },
-
-  hedge(c, b) {
-    c.fillStyle = gray(90); c.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
-    b.fillStyle = gray(60); b.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
-    for (let i = 0; i < 2600; i++) {
-      const x = Math.random() * TEX_SIZE;
-      const y = Math.random() * TEX_SIZE;
-      const rot = Math.random() * Math.PI;
-      const len = rand(5, 11);
-      c.fillStyle = gray(rand(120, 245));
-      c.beginPath(); c.ellipse(x, y, len, len * 0.45, rot, 0, Math.PI * 2); c.fill();
-      b.fillStyle = gray(rand(120, 255));
-      b.beginPath(); b.ellipse(x, y, len, len * 0.45, rot, 0, Math.PI * 2); b.fill();
-    }
-  },
-
-  marble(c, b) {
-    c.fillStyle = gray(228); c.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
-    b.fillStyle = gray(200); b.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
-    // 큰 판석 이음새
-    c.strokeStyle = gray(150, 0.6); c.lineWidth = 3;
-    c.beginPath(); c.moveTo(0, TEX_SIZE / 2); c.lineTo(TEX_SIZE, TEX_SIZE / 2); c.stroke();
-    // 결
-    for (let i = 0; i < 26; i++) {
-      c.strokeStyle = gray(rand(110, 170), rand(0.15, 0.45));
-      c.lineWidth = rand(0.6, 2.4);
-      c.beginPath();
-      let x = Math.random() * TEX_SIZE;
-      let y = Math.random() * TEX_SIZE;
-      c.moveTo(x, y);
-      for (let s = 0; s < 6; s++) {
-        const nx = x + rand(-90, 90);
-        const ny = y + rand(-90, 90);
-        c.quadraticCurveTo(x + rand(-40, 40), y + rand(-40, 40), nx, ny);
-        x = nx; y = ny;
-      }
-      c.stroke();
-    }
-  },
-};
-
-function createPatternTextures(pattern) {
-  const colorCanvas = document.createElement('canvas');
-  const bumpCanvas = document.createElement('canvas');
-  colorCanvas.width = bumpCanvas.width = TEX_SIZE;
-  colorCanvas.height = bumpCanvas.height = TEX_SIZE;
-
-  const c = colorCanvas.getContext('2d');
-  const b = bumpCanvas.getContext('2d');
-  c.fillStyle = gray(95); c.fillRect(0, 0, TEX_SIZE, TEX_SIZE); // 줄눈
-  b.fillStyle = gray(30); b.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
-  (PATTERNS[pattern] ?? PATTERNS.brick)(c, b);
-
-  const map = new THREE.CanvasTexture(colorCanvas);
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = bumpMap.anisotropy = 4;
-  return { map, bumpMap };
+  }
+  uv.needsUpdate = true;
+  return geo;
 }
 
 function createSignTexture(label, bgColor) {
@@ -206,44 +186,19 @@ const BEAM_FRAGMENT = /* glsl */ `
   }
 `;
 
-// 높이 h인 벽 상자. 옆면 UV를 높이에 비례시켜 낮은 벽·높은 벽에서도 무늬가 찌그러지지 않습니다.
-function createWallGeometry(h) {
-  const geo = new THREE.BoxGeometry(CELL_SIZE, h, CELL_SIZE);
-  const uv = geo.attributes.uv;
-  const scale = h / WALL_HEIGHT;
-  // BoxGeometry 면 순서: +x, -x, +y, -y, +z, -z (면마다 정점 4개). 위·아래(8~15)는 제외.
-  for (let i = 0; i < uv.count; i++) {
-    if (i >= 8 && i < 16) continue;
-    uv.setY(i, uv.getY(i) * scale);
-  }
-  uv.needsUpdate = true;
-  return geo;
-}
-
-// 무너진 유적 모양: 칸 좌표로 정해지는 높이 (다시 만들어도 같은 모양)
-const RUIN_LEVELS = [2.0, 2.7, 3.3, 4.0, 4.6];
-function ruinHeight(r, c) {
-  const hash = ((r * 73856093) ^ (c * 19349663)) >>> 0;
-  return RUIN_LEVELS[hash % RUIN_LEVELS.length];
-}
+// ── 미로 ──────────────────────────────────────────────────────
 
 export class Maze {
-  constructor({ scene, resources }) {
+  constructor({ scene, resources, anisotropy = 4 }) {
     this.resources = resources;
+    this.anisotropy = anisotropy;
     this.group = new THREE.Group();
     scene.add(this.group);
 
-    // 모든 난이도가 공유하는 자원
+    // 벽·바닥 재질은 하나씩만 만들어 모든 메시가 공유합니다. 재질을 바꾸면 맵만 교체합니다.
     const shared = resources.scoped('maze-shared');
-    this.floorTex = createPatternTextures('ashlar'); // 바닥은 밝은 판석
-    shared(this.floorTex.map);
-    shared(this.floorTex.bumpMap);
-
-    this.wallMat = shared(new THREE.MeshStandardMaterial());
-    this.mossMat = shared(new THREE.MeshStandardMaterial({ color: 0x5c8d3b, roughness: 0.92 }));
-    this.capGeo = shared(new THREE.BoxGeometry(CELL_SIZE * 0.42, 0.55, CELL_SIZE * 0.42));
-    this.crenelGeo = shared(new THREE.BoxGeometry(CELL_SIZE * 0.34, 0.8, CELL_SIZE * 0.34));
-    this.mossGeo = shared(new THREE.DodecahedronGeometry(0.45, 0));
+    this.wallMat = shared(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }));
+    this.floorMat = shared(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }));
 
     this.key = null;
     this.label = '';
@@ -255,59 +210,39 @@ export class Maze {
     this.startWorld = { x: 0, z: 0 };
     this.exitWorld = { x: 0, z: 0 };
     this.wallBoxes = [];
-
-    this.wallStyleKey = null;
-    this.wallShapeKey = DEFAULT_WALL_SHAPE;
-    this.customWallColor = null; // null이면 재질 기본색
-    this.setWallStyle(DEFAULT_WALL_STYLE);
+    this.pathLength = 0;
+    this.wallMaterialKey = null;
+    this.floorMaterialKey = null;
   }
 
-  // ── 벽 디자인 ────────────────────────────────────────────────
+  // ── 재질 ─────────────────────────────────────────────────────
 
-  get wallStyle() {
-    return WALL_STYLES[this.wallStyleKey];
+  setWallMaterial(key) {
+    const spec = WALL_MATERIALS[key];
+    if (!spec) throw new Error(`알 수 없는 벽 재질: ${key}`);
+    if (key === this.wallMaterialKey) return;
+    this.wallMaterialKey = key;
+    this.#applySurface(this.wallMat, 'wall-texture', spec, 1, 1);
   }
 
-  get wallColor() {
-    return this.customWallColor ?? this.wallStyle.color;
+  setFloorMaterial(key) {
+    const spec = FLOOR_MATERIALS[key];
+    if (!spec) throw new Error(`알 수 없는 바닥 재질: ${key}`);
+    if (key === this.floorMaterialKey) return;
+    this.floorMaterialKey = key;
+    this.#applySurface(this.floorMat, 'floor-texture', spec, this.cols || 1, this.rows || 1);
   }
 
-  setWallStyle(key) {
-    const style = WALL_STYLES[key];
-    if (!style) throw new Error(`알 수 없는 벽 재질: ${key}`);
-    const patternChanged = !this.wallStyleKey || this.wallStyle.pattern !== style.pattern;
-    this.wallStyleKey = key;
-
-    if (patternChanged) {
-      this.resources.disposeScope('wall-texture');
-      const own = this.resources.scoped('wall-texture');
-      const { map, bumpMap } = createPatternTextures(style.pattern);
-      this.wallMat.map = own(map);
-      this.wallMat.bumpMap = own(bumpMap);
+  // 이전 맵을 해제하고 새 맵을 재질에 연결합니다.
+  #applySurface(material, scope, spec, repeatX, repeatY) {
+    this.resources.disposeScope(scope);
+    const own = this.resources.scoped(scope);
+    const maps = generateSurface(spec, this.anisotropy);
+    for (const [name, tex] of Object.entries(maps)) {
+      tex.repeat.set(repeatX, repeatY);
+      material[name] = own(tex);
     }
-    this.wallMat.roughness = style.roughness;
-    this.wallMat.metalness = style.metalness;
-    this.wallMat.bumpScale = style.bumpScale;
-    this.wallMat.color.setHex(this.wallColor);
-    this.wallMat.needsUpdate = true;
-  }
-
-  // hex 숫자 또는 null(재질 기본색)
-  setWallColor(hex) {
-    this.customWallColor = hex;
-    this.wallMat.color.setHex(this.wallColor);
-  }
-
-  // 모양이 바뀌면 메시만 다시 만듭니다. 충돌 판정은 그대로라 플레이어 위치는 유지됩니다.
-  setWallShape(key) {
-    if (!WALL_SHAPES[key]) throw new Error(`알 수 없는 벽 모양: ${key}`);
-    this.wallShapeKey = key;
-    if (this.key) this.load(this.key);
-  }
-
-  // 환경 프리셋의 이끼 색을 적용합니다.
-  applyPalette({ mossColor }) {
-    this.mossMat.color.setHex(mossColor);
+    material.needsUpdate = true;
   }
 
   // ── 미로 생성 ────────────────────────────────────────────────
@@ -330,29 +265,46 @@ export class Maze {
     this.exit = data.exit;
     this.wallBoxes = [];
 
-    const shape = WALL_SHAPES[this.wallShapeKey];
-    const geoCache = new Map();
-    const wallGeo = (h) => {
-      if (!geoCache.has(h)) geoCache.set(h, own(createWallGeometry(h)));
-      return geoCache.get(h);
-    };
-    const crenels = [];
+    // 바닥 텍스처는 칸마다 한 장씩 — 미로 크기에 맞춰 반복 횟수를 맞춥니다.
+    for (const name of ['map', 'normalMap', 'roughnessMap']) {
+      this.floorMat[name]?.repeat.set(this.cols, this.rows);
+    }
+    const floor = new THREE.Mesh(
+      own(new THREE.PlaneGeometry(this.cols * CELL_SIZE, this.rows * CELL_SIZE)),
+      this.floorMat,
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true; // 바닥은 그림자를 받기만 함
+    this.group.add(floor);
 
-    this.#buildFloor(own);
-
+    const inner = [];
+    const outer = [];
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
         const cell = this.grid[r][c];
         const pos = this.gridToWorld(r, c);
 
-        if (cell === CELL.WALL) this.#buildWall(r, c, pos, shape, wallGeo, crenels);
-        else if (cell === CELL.START) this.#buildArchway(own, pos, 'START', false);
-        else if (cell === CELL.EXIT) this.#buildArchway(own, pos, 'EXIT', true);
-        else if (cell === CELL.OBELISK) this.#buildObelisk(own, pos);
+        if (cell === CELL.WALL) {
+          const isOuter = r === 0 || r === this.rows - 1 || c === 0 || c === this.cols - 1;
+          (isOuter ? outer : inner).push(pos);
+          this.wallBoxes.push({
+            minX: pos.x - CELL_SIZE / 2,
+            maxX: pos.x + CELL_SIZE / 2,
+            minZ: pos.z - CELL_SIZE / 2,
+            maxZ: pos.z + CELL_SIZE / 2,
+          });
+        } else if (cell === CELL.START) {
+          this.#buildArchway(own, pos, 'START', false);
+        } else if (cell === CELL.EXIT) {
+          this.#buildArchway(own, pos, 'EXIT', true);
+        } else if (cell === CELL.OBELISK) {
+          this.#buildObelisk(own, pos);
+        }
       }
     }
 
-    if (crenels.length) this.#buildCrenels(own, crenels);
+    this.#buildWalls(own, inner, WALL_HEIGHT);
+    this.#buildWalls(own, outer, OUTER_WALL_HEIGHT);
 
     this.startWorld = this.gridToWorld(this.start[0], this.start[1]);
     this.exitWorld = this.gridToWorld(this.exit[0], this.exit[1]);
@@ -391,6 +343,28 @@ export class Maze {
     return false;
   }
 
+  isAtExit(x, z) {
+    return Math.hypot(x - this.exitWorld.x, z - this.exitWorld.z) < EXIT_RADIUS;
+  }
+
+  // 매 프레임 — 출구 빛기둥과 조명이 맥박치듯 빛납니다.
+  update(timeSec) {
+    if (this.beamMat) this.beamMat.uniforms.time.value = timeSec;
+    if (this.exitLight) this.exitLight.intensity = EXIT_LIGHT * (0.85 + 0.15 * Math.sin(timeSec * 2.2));
+  }
+
+  // 같은 높이의 벽은 지오메트리·재질이 같으므로 InstancedMesh 하나로 그립니다 (그리기 호출 1회).
+  #buildWalls(own, positions, h) {
+    if (!positions.length) return;
+    const mesh = own(new THREE.InstancedMesh(own(worldBox(CELL_SIZE, h, CELL_SIZE)), this.wallMat, positions.length));
+    const m = new THREE.Matrix4();
+    positions.forEach((p, i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, h / 2, p.z)));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
   // 시작→출구 최단 경로 길이(칸 수). 별점 기준 시간 계산에 씁니다.
   #shortestPathLength() {
     const { rows, cols, grid } = this;
@@ -413,89 +387,20 @@ export class Maze {
     return rows + cols; // 경로가 없을 때의 대략값 (데이터 검사로 발생하지 않음을 확인함)
   }
 
-  isAtExit(x, z) {
-    return Math.hypot(x - this.exitWorld.x, z - this.exitWorld.z) < EXIT_RADIUS;
-  }
-
-  #buildFloor(own) {
-    const map = own(this.floorTex.map.clone());
-    const bumpMap = own(this.floorTex.bumpMap.clone());
-    map.needsUpdate = bumpMap.needsUpdate = true;
-    map.repeat.set(this.cols, this.rows);
-    bumpMap.repeat.set(this.cols, this.rows);
-
-    const floor = new THREE.Mesh(
-      own(new THREE.PlaneGeometry(this.cols * CELL_SIZE, this.rows * CELL_SIZE)),
-      own(new THREE.MeshStandardMaterial({
-        map, bumpMap, color: 0xb9b2a4, bumpScale: 0.08, roughness: 0.88, metalness: 0.05,
-      })),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.group.add(floor);
-  }
-
-  #buildWall(r, c, pos, shape, wallGeo, crenels) {
-    const isOuter = r === 0 || r === this.rows - 1 || c === 0 || c === this.cols - 1;
-    let h = shape.ruined && !isOuter ? ruinHeight(r, c) : shape.height;
-    if (isOuter) h += 0.5;
-
-    const wall = new THREE.Mesh(wallGeo(h), this.wallMat);
-    wall.position.set(pos.x, h / 2, pos.z);
-    wall.castShadow = wall.receiveShadow = true;
-    this.group.add(wall);
-
-    if (shape.crenels) {
-      crenels.push([pos.x - CELL_SIZE * 0.25, h + 0.4, pos.z - CELL_SIZE * 0.25]);
-      crenels.push([pos.x + CELL_SIZE * 0.25, h + 0.4, pos.z + CELL_SIZE * 0.25]);
-    } else if (isOuter && (r + c) % 2 === 0) {
-      const cap = new THREE.Mesh(this.capGeo, this.wallMat);
-      cap.position.set(pos.x, h + 0.25, pos.z);
-      cap.castShadow = cap.receiveShadow = true;
-      this.group.add(cap);
-    }
-
-    if ((r * 7 + c * 13) % 5 === 0) {
-      const moss = new THREE.Mesh(this.mossGeo, this.mossMat);
-      moss.scale.set(1.4, 0.6, 1.4);
-      moss.position.set(pos.x + (r % 2 === 0 ? 1 : -1) * CELL_SIZE * 0.48, 0.2, pos.z);
-      moss.castShadow = moss.receiveShadow = true;
-      this.group.add(moss);
-    }
-
-    this.wallBoxes.push({
-      minX: pos.x - CELL_SIZE / 2,
-      maxX: pos.x + CELL_SIZE / 2,
-      minZ: pos.z - CELL_SIZE / 2,
-      maxZ: pos.z + CELL_SIZE / 2,
-    });
-  }
-
-  // 톱니는 수가 많아 인스턴싱으로 한 번에 그립니다.
-  #buildCrenels(own, positions) {
-    const mesh = own(new THREE.InstancedMesh(this.crenelGeo, this.wallMat, positions.length));
-    const m = new THREE.Matrix4();
-    positions.forEach(([x, y, z], i) => mesh.setMatrixAt(i, m.makeTranslation(x, y, z)));
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.castShadow = mesh.receiveShadow = true;
-    this.group.add(mesh);
-  }
-
   #buildArchway(own, pos, label, isExit) {
-    const pillarGeo = own(new THREE.BoxGeometry(0.75, WALL_HEIGHT, 1.3));
+    const pillarGeo = own(worldBox(0.75, WALL_HEIGHT, 1.3));
     const left = new THREE.Mesh(pillarGeo, this.wallMat);
     const right = new THREE.Mesh(pillarGeo, this.wallMat);
     left.position.set(pos.x - CELL_SIZE * 0.42, WALL_HEIGHT / 2, pos.z);
     right.position.set(pos.x + CELL_SIZE * 0.42, WALL_HEIGHT / 2, pos.z);
 
-    const lintel = new THREE.Mesh(own(new THREE.BoxGeometry(CELL_SIZE * 1.15, 1.05, 1.45)), this.wallMat);
+    const lintel = new THREE.Mesh(own(worldBox(CELL_SIZE * 1.15, 1.05, 1.45)), this.wallMat);
     lintel.position.set(pos.x, WALL_HEIGHT - 0.35, pos.z);
 
     for (const m of [left, right, lintel]) m.castShadow = m.receiveShadow = true;
     this.group.add(left, right, lintel);
 
-    // 표지판: 출구는 안팎 양면, 시작은 안쪽 한 면
-    // 표지판은 스스로 빛나(emissive) 밤에도 읽을 수 있습니다.
+    // 표지판은 스스로 빛나(emissive) 밤에도 읽을 수 있습니다. 출구는 안팎 양면, 시작은 안쪽 한 면.
     const signGeo = own(new THREE.PlaneGeometry(2.5, 0.62));
     const signTex = own(createSignTexture(label, isExit ? '#d9c96b' : '#a8a294'));
     const signMat = own(new THREE.MeshStandardMaterial({
@@ -504,8 +409,7 @@ export class Maze {
       emissiveMap: signTex,
       emissiveIntensity: isExit ? 0.75 : 0.35,
     }));
-    const sides = isExit ? [0.74, -0.74] : [0.74];
-    for (const offsetZ of sides) {
+    for (const offsetZ of isExit ? [0.74, -0.74] : [0.74]) {
       const sign = new THREE.Mesh(signGeo, signMat);
       sign.position.set(pos.x, WALL_HEIGHT - 0.35, pos.z + offsetZ);
       if (offsetZ < 0) sign.rotation.y = Math.PI;
@@ -533,14 +437,9 @@ export class Maze {
     }
   }
 
-  // 매 프레임 — 출구 빛기둥과 조명이 맥박치듯 빛납니다.
-  update(timeSec) {
-    if (this.beamMat) this.beamMat.uniforms.time.value = timeSec;
-    if (this.exitLight) this.exitLight.intensity = EXIT_LIGHT * (0.85 + 0.15 * Math.sin(timeSec * 2.2));
-  }
-
+  // 중앙 광장의 오벨리스크 — 길찾기 기준점
   #buildObelisk(own, pos) {
-    const base = new THREE.Mesh(own(new THREE.BoxGeometry(2.4, 1.0, 2.4)), this.wallMat);
+    const base = new THREE.Mesh(own(worldBox(2.4, 1.0, 2.4)), this.wallMat);
     base.position.set(pos.x, 0.5, pos.z);
 
     const shaft = new THREE.Mesh(own(new THREE.CylinderGeometry(0.32, 0.68, 5.6, 4)), this.wallMat);

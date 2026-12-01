@@ -113,7 +113,6 @@ export class Environment {
     this.key = 'spring';
     this.preset = ENV_PRESETS.spring;
     this.timeHours = TIME.DEFAULT_HOURS;
-    this.timeScale = TIME.DEFAULT_SCALE;
     this.particles = null;
     this.daylightFactor = 1;
     this.lanternBase = 0;
@@ -261,18 +260,13 @@ export class Environment {
     this.updateLighting();
   }
 
-  setTimeScale(scale) {
-    this.timeScale = THREE.MathUtils.clamp(Number(scale) || 0, 0, TIME.MAX_SCALE);
-  }
-
-  // 게임 시간 진행 — playing 상태에서만 호출됩니다.
+  // 게임 시간 진행 — playing 상태에서만, 게임 속도가 반영된 dt로 호출됩니다.
   advanceTime(dt) {
-    if (this.timeScale <= 0) return;
-    this.timeHours = wrapHours(this.timeHours + dt * this.timeScale * TIME.HOURS_PER_SECOND);
+    this.timeHours = wrapHours(this.timeHours + dt * TIME.HOURS_PER_SECOND);
     this.updateLighting();
   }
 
-  // 시각 효과 — 메뉴·일시정지 중에도 매 프레임 호출됩니다.
+  // 시각 효과 — 메뉴·플레이 중 매 프레임 호출됩니다 (일시정지 중에는 멈춤).
   updateEffects(dt, nowMs) {
     const cam = this.camera.position;
     const t = nowMs * 0.001;

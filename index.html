@@ -3,168 +3,161 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>3D 고대 유적·동굴 미로찾기</title>
+  <title>3D 고대 미로 탐험</title>
   <style>
+    :root {
+      --accent: #e2eea8;
+      --accent-2: #a9d18e;
+      --panel: rgba(18, 25, 21, 0.9);
+      --panel-border: rgba(226, 238, 168, 0.28);
+      --text: #eef3ec;
+      --muted: #b8c7b0;
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { overflow: hidden; background: #101512; font-family: 'Malgun Gothic', sans-serif; }
+    body { overflow: hidden; background: #101512; color: var(--text); font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; }
     .is-hidden { display: none !important; }
+    button { font-family: inherit; }
 
-    /* 메뉴에서는 배경의 시네마틱 장면이 보이도록 반투명하게 */
-    #overlay {
-      position: fixed; inset: 0;
-      background: radial-gradient(ellipse at center, rgba(10, 15, 12, 0.25) 0%, rgba(10, 15, 12, 0.7) 100%);
-      color: #f3f7f4; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; justify-content: safe center; text-align: center;
-      z-index: 10; cursor: pointer; padding: 20px; overflow-y: auto;
+    /* ── 공통 화면 레이어 ── */
+    .screen {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; justify-content: safe center;
+      padding: 24px 16px; overflow-y: auto; text-align: center;
     }
-    body[data-state="paused"] #overlay { background: rgba(10, 15, 12, 0.72); backdrop-filter: blur(4px); }
-    #overlay h1 {
-      font-size: 2.05rem; margin-bottom: 10px; color: #e2eea8; letter-spacing: 1px;
-      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.8);
+    .screen h1 {
+      font-size: clamp(1.7rem, 4vw, 2.6rem); color: var(--accent); letter-spacing: 1px;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85);
     }
+    .subtitle { margin-top: 8px; color: var(--muted); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9); }
+    .help { margin-top: 22px; font-size: 13px; line-height: 1.8; color: #cfd9c8; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9); }
+    .help b { color: var(--accent); }
 
-    /* 메뉴에서는 HUD·미니맵을, 플레이 중이 아닐 때는 조준점을 숨깁니다. */
-    body[data-state="menu"] #hud,
-    body[data-state="menu"] #minimap,
-    body:not([data-state="playing"]) #crosshair { display: none; }
+    /* ── 시작 화면: 배경의 시네마틱 장면이 보이도록 반투명 ── */
+    #start-screen { background: radial-gradient(ellipse at center, rgba(10, 15, 12, 0.15) 0%, rgba(10, 15, 12, 0.72) 100%); }
+    .diff-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 30px; }
+    .diff-card {
+      width: 190px; padding: 22px 16px; border-radius: 16px; cursor: pointer;
+      background: var(--panel); border: 1px solid var(--panel-border); color: var(--text);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      transition: transform 0.15s, border-color 0.15s, background 0.15s;
+    }
+    .diff-card:hover, .diff-card:focus-visible {
+      transform: translateY(-4px); border-color: var(--accent); background: rgba(40, 55, 38, 0.95); outline: none;
+    }
+    .diff-card .name { display: block; font-size: 1.45rem; font-weight: bold; color: var(--accent); }
+    .diff-card .size { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); }
+    .diff-card .best { display: block; margin-top: 12px; font-size: 12px; color: #ffd166; min-height: 1.2em; }
+    .diff-card .key { display: block; margin-top: 8px; font-size: 11px; color: #8fa08a; }
 
-    /* 게임 시작 시 검은 화면에서 밝아지는 전환 */
-    #fade {
-      position: fixed; inset: 0; background: #000; opacity: 0;
-      pointer-events: none; z-index: 9; transition: opacity 0.9s ease-out;
+    /* ── 일시정지·설정 화면 ── */
+    #pause-screen { background: rgba(8, 12, 10, 0.55); }
+    .pause-layout { display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-start; justify-content: center; max-width: 1040px; width: 100%; }
+    .pause-side { flex: 0 1 260px; display: flex; flex-direction: column; gap: 12px; text-align: left; }
+    .pause-side h1 { margin-bottom: 6px; }
+    .primary-btn, .secondary-btn {
+      padding: 12px 18px; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer;
     }
-    #fade.instant { opacity: 1; transition: none; }
-    #overlay p { font-size: 0.94rem; line-height: 1.7; color: #cedad1; max-width: 820px; margin-top: 12px; }
+    .primary-btn { border: none; color: #111812; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 20px rgba(169, 209, 142, 0.35); }
+    .secondary-btn { border: 1px solid rgba(164, 184, 152, 0.5); color: var(--text); background: rgba(28, 38, 31, 0.9); }
+    .secondary-btn:hover { background: rgba(66, 90, 63, 0.9); }
+    .pause-side .help { margin-top: 8px; text-align: left; font-size: 12px; }
 
-    .setup-panel {
-      background: rgba(20, 28, 23, 0.92);
-      border: 1px solid rgba(226, 238, 168, 0.28);
-      border-radius: 14px; padding: 18px 22px; margin: 10px 0 14px;
-      max-width: 820px; width: 100%; cursor: default;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    #settings-panel {
+      flex: 1 1 560px; max-width: 720px; text-align: left;
+      background: var(--panel); border: 1px solid var(--panel-border); border-radius: 14px;
+      padding: 16px 20px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
     }
-    .setup-row {
-      display: flex; flex-wrap: wrap; align-items: center;
-      justify-content: space-between; gap: 10px;
-      padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    .setting-row {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07);
     }
-    .setup-row:last-child { border-bottom: none; }
-    .setup-label { font-size: 13px; font-weight: bold; color: #c7d6c4; min-width: 120px; text-align: left; }
-    .btn-group { display: flex; flex-wrap: wrap; gap: 7px; }
+    .setting-row:last-child { border-bottom: none; }
+    .setting-label { font-size: 13px; font-weight: bold; color: #c7d6c4; min-width: 90px; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
     .opt-btn {
       padding: 6px 13px; border-radius: 7px; border: 1px solid rgba(164, 184, 152, 0.45);
       background: rgba(28, 38, 31, 0.88); color: #dce7d8;
       font-size: 13px; font-weight: bold; cursor: pointer; transition: 0.14s;
     }
     .opt-btn:hover { background: rgba(66, 90, 63, 0.9); }
-    .opt-btn.active { background: #e2eea8; color: #131b14; border-color: #e2eea8; }
-    .range-box { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 1; justify-content: flex-end; }
-    input[type="range"] { accent-color: #e2eea8; cursor: pointer; width: 150px; }
+    .opt-btn.active { background: var(--accent); color: #131b14; border-color: var(--accent); }
+    .slider { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: bold; color: #c7d6c4; }
+    input[type="range"] { accent-color: var(--accent); cursor: pointer; width: 110px; }
     .val-pill {
-      font-size: 12px; font-weight: bold; color: #e2eea8;
-      background: rgba(226, 238, 168, 0.14); padding: 3px 9px; border-radius: 6px;
-      min-width: 66px; text-align: center;
-    }
-    #start-cta {
-      margin-top: 6px; padding: 11px 28px; border-radius: 10px;
-      border: none; background: linear-gradient(135deg, #e2eea8, #a9d18e);
-      color: #111812; font-size: 15px; font-weight: bold; cursor: pointer;
-      box-shadow: 0 6px 20px rgba(169, 209, 142, 0.35);
+      font-size: 12px; font-weight: bold; color: var(--accent); background: rgba(226, 238, 168, 0.14);
+      padding: 3px 8px; border-radius: 6px; min-width: 46px; text-align: center;
     }
 
+    /* ── 플레이 HUD ── */
     #hud {
       position: fixed; top: 16px; left: 16px; color: #f6f8f5;
       background: rgba(15, 21, 17, 0.76); border: 1px solid rgba(226, 238, 168, 0.3);
       padding: 12px 16px; border-radius: 11px; font-size: 13.5px; line-height: 1.65;
-      z-index: 5; pointer-events: none; min-width: 295px;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+      z-index: 5; pointer-events: none; min-width: 280px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
     }
-    .move-badge {
-      display: inline-block; padding: 1px 7px; border-radius: 5px;
-      font-size: 12px; font-weight: bold; background: rgba(226, 238, 168, 0.2); color: #e2eea8;
-    }
+    .move-badge { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 12px; font-weight: bold; background: rgba(226, 238, 168, 0.2); color: var(--accent); }
     .move-badge.sprint { background: rgba(244, 162, 97, 0.28); color: #ffb703; }
     .move-badge.slow { background: rgba(144, 224, 239, 0.22); color: #90e0ef; }
     .move-badge.exhausted { background: rgba(230, 57, 70, 0.32); color: #ff758f; }
     .stamina-wrap { margin-top: 8px; }
     .stamina-label { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; color: #dce6d8; }
     .stamina-bar-bg { width: 100%; height: 10px; background: rgba(255, 255, 255, 0.16); border-radius: 6px; overflow: hidden; }
-    .stamina-bar-fill {
-      height: 100%; width: 100%; background: linear-gradient(90deg, #74c69d, #e2eea8);
-      transition: width 0.06s linear, background 0.2s ease;
-    }
+    .stamina-bar-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #74c69d, var(--accent)); transition: width 0.06s linear, background 0.2s ease; }
     .stamina-bar-fill.exhausted { background: linear-gradient(90deg, #e63946, #f4a261); }
 
     #crosshair {
-      position: fixed; top: 50%; left: 50%; width: 8px; height: 8px;
-      margin: -4px 0 0 -4px; border: 1.5px solid rgba(255, 255, 255, 0.78);
-      border-radius: 50%; pointer-events: none; z-index: 5;
+      position: fixed; top: 50%; left: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px;
+      border: 1.5px solid rgba(255, 255, 255, 0.78); border-radius: 50%; pointer-events: none; z-index: 5;
     }
     #minimap {
-      position: fixed; bottom: 16px; right: 16px;
-      border: 2px solid #9db08c; border-radius: 7px;
-      background: rgba(16, 21, 18, 0.9); z-index: 5; display: block;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+      position: fixed; bottom: 16px; right: 16px; border: 2px solid #9db08c; border-radius: 7px;
+      background: rgba(16, 21, 18, 0.9); z-index: 5; display: block; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
     }
+
+    /* 시작 화면에서는 HUD·미니맵을, 플레이 중이 아닐 때는 조준점을 숨깁니다. */
+    body[data-state="menu"] #hud,
+    body[data-state="menu"] #minimap,
+    body:not([data-state="playing"]) #crosshair { display: none; }
+
+    /* ── 클리어 화면 ── */
     #clear-banner {
-      position: fixed; top: 24%; left: 50%; transform: translateX(-50%);
-      background: rgba(18, 30, 21, 0.95); border: 2px solid #e2eea8;
-      color: #f4f8e8; padding: 28px 42px; border-radius: 14px;
-      text-align: center; z-index: 20; cursor: pointer;
+      position: fixed; top: 22%; left: 50%; transform: translateX(-50%);
+      background: rgba(18, 30, 21, 0.95); border: 2px solid var(--accent); color: #f4f8e8;
+      padding: 28px 42px; border-radius: 14px; text-align: center; z-index: 20; min-width: 340px;
       box-shadow: 0 12px 34px rgba(0, 0, 0, 0.7);
+      animation: banner-in 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
     }
-    #clear-banner { animation: banner-in 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both; min-width: 340px; }
     #clear-banner h2 { font-size: 1.7rem; color: #ffe08a; text-shadow: 0 0 18px rgba(255, 210, 120, 0.6); }
-    #clear-summary { margin-top: 10px; color: #b8c7b0; font-size: 13px; }
     #clear-time { margin-top: 4px; font-size: 1.25rem; font-weight: bold; }
-    #clear-best { margin-top: 6px; color: #e2eea8; }
+    #clear-best { margin-top: 6px; color: var(--accent); }
     #clear-best.new-best { color: #ffd166; font-weight: bold; font-size: 1.1rem; animation: glow 1.2s ease-in-out infinite alternate; }
     #clear-goal { margin-top: 4px; font-size: 13px; color: #cfd9c8; }
-
+    #clear-summary { margin-top: 10px; color: var(--muted); font-size: 13px; }
+    #clear-banner .primary-btn { margin-top: 18px; }
+    .clear-hint { margin-top: 8px; font-size: 12px; color: #8fa08a; }
     .stars { margin: 10px 0 4px; font-size: 2.6rem; letter-spacing: 6px; }
     .stars span { color: rgba(255, 255, 255, 0.18); display: inline-block; animation: star-pop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
     .stars span.on { color: #ffd166; text-shadow: 0 0 14px rgba(255, 200, 80, 0.85); }
-
     @keyframes banner-in { from { opacity: 0; transform: translateX(-50%) scale(0.85); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
     @keyframes star-pop { from { opacity: 0; transform: scale(0.2) rotate(-40deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
     @keyframes glow { from { text-shadow: 0 0 4px rgba(255, 209, 102, 0.4); } to { text-shadow: 0 0 16px rgba(255, 209, 102, 0.95); } }
 
-    .diff-btn { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.3; }
-    .diff-btn small { font-size: 10.5px; font-weight: normal; opacity: 0.8; }
-    .clear-hint { margin-top: 14px; font-size: 13px; color: #b8c7b0; }
-
-    .color-chip {
-      width: 26px; height: 26px; padding: 0; border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.25); cursor: pointer;
-    }
-    .color-chip.active { border-color: #e2eea8; box-shadow: 0 0 0 2px rgba(226, 238, 168, 0.45); }
-    input[type="color"] {
-      width: 38px; height: 28px; padding: 0 2px; border-radius: 6px; cursor: pointer;
-      border: 1px solid rgba(164, 184, 152, 0.45); background: rgba(28, 38, 31, 0.88);
-    }
-
-    .vol {
-      display: inline-flex; align-items: center; gap: 6px;
-      font-size: 12px; font-weight: bold; color: #c7d6c4;
-    }
-    .vol input[type="range"] { width: 92px; }
-    .val-pill.small { min-width: 44px; }
-
+    /* ── 전환·안내 ── */
+    #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 9; transition: opacity 0.9s ease-out; }
+    #fade.instant { opacity: 1; transition: none; }
     #notice {
       position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%);
-      background: rgba(18, 30, 21, 0.95); border: 1px solid #e2eea8; color: #f4f8e8;
+      background: rgba(18, 30, 21, 0.95); border: 1px solid var(--accent); color: #f4f8e8;
       padding: 10px 18px; border-radius: 10px; font-size: 14px; z-index: 30; pointer-events: none;
     }
     #boot-error {
       position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
       background: rgba(10, 12, 11, 0.94); color: #f4f8e8; padding: 24px; text-align: left;
     }
-    #boot-error > div {
-      max-width: 640px; background: #1a231d; border: 2px solid #e76f51; border-radius: 14px;
-      padding: 24px 28px; line-height: 1.7; font-size: 15px;
-    }
+    #boot-error > div { max-width: 640px; background: #1a231d; border: 2px solid #e76f51; border-radius: 14px; padding: 24px 28px; line-height: 1.7; font-size: 15px; }
     #boot-error h2 { color: #ffb4a2; margin-bottom: 10px; }
-    #boot-error code { background: #0d120f; padding: 2px 6px; border-radius: 4px; color: #e2eea8; }
+    #boot-error code { background: #0d120f; padding: 2px 6px; border-radius: 4px; color: var(--accent); }
   </style>
 
   <!-- 부팅 감시: 게임 스크립트가 실행되지 못하면 아무 반응이 없는 대신 원인을 화면에 표시합니다. -->
@@ -174,191 +167,173 @@
         if (document.getElementById('boot-error')) return;
         var box = document.createElement('div');
         box.id = 'boot-error';
-        box.innerHTML = '<div><h2>' + title + '</h2>' + html + '</div>';
+        box.innerHTML = '<div><h2></h2>' + html + '</div>';
+        box.querySelector('h2').textContent = title;
         document.body.appendChild(box);
+        return box;
       }
       var HOW_TO_RUN =
         '<p style="margin-top:12px">실행 방법 (아래 중 하나):</p><ul style="margin:6px 0 0 20px">' +
         '<li>폴더의 <code>start.bat</code> 더블클릭</li>' +
-        '<li>터미널에서 <code>node server.mjs</code> 실행 후 <code>http://localhost:8000</code> 접속</li>' +
+        '<li>터미널에서 <code>npm run dev</code> (Vite) 또는 <code>node server.mjs</code></li>' +
         '<li>VS Code의 <b>Live Server</b> 확장으로 <code>index.html</code> 열기</li></ul>';
 
       window.addEventListener('DOMContentLoaded', function () {
         if (location.protocol === 'file:') {
           show('파일을 직접 열어서 게임이 시작되지 않았습니다',
             '<p>이 게임은 <code>src/</code> 폴더의 모듈 파일을 불러옵니다. Chrome·Edge는 보안 정책상 ' +
-            '<code>file://</code>로 연 페이지에서 모듈 파일 로드를 차단하므로, 버튼을 눌러도 아무 일도 일어나지 않습니다.</p>' +
-            HOW_TO_RUN);
+            '<code>file://</code>로 연 페이지에서 모듈 파일 로드를 차단합니다.</p>' + HOW_TO_RUN);
         }
       });
 
       window.addEventListener('error', function (e) {
         if (window.__mazeBooted) return;
-        show('게임을 시작하는 중 오류가 발생했습니다',
-          '<p><code>' + String(e.message || e.type) + '</code></p>' +
-          '<p style="margin-top:8px">F12 → Console 탭에서 자세한 내용을 확인할 수 있습니다.</p>');
+        var box = show('게임을 시작하는 중 오류가 발생했습니다',
+          '<p><code class="msg"></code></p><p style="margin-top:8px">F12 → Console 탭에서 자세한 내용을 확인할 수 있습니다.</p>');
+        if (box) box.querySelector('.msg').textContent = String(e.message || e.type);
       }, true);
 
       window.addEventListener('load', function () {
         setTimeout(function () {
           if (window.__mazeBooted || location.protocol === 'file:') return;
           show('게임 스크립트를 불러오지 못했습니다',
-            '<p>인터넷 연결(Three.js를 unpkg.com에서 받아옵니다)과 F12 → Console 탭의 오류를 확인해 주세요.</p>' +
-            HOW_TO_RUN);
+            '<p>인터넷 연결과 F12 → Console 탭의 오류를 확인해 주세요.</p>' + HOW_TO_RUN);
         }, 6000);
       });
     })();
   </script>
 </head>
-<body>
-  <div id="overlay">
-    <h1>고대 미로 탐험 · 시간 &amp; 계절 &amp; 동굴</h1>
-
-    <div class="setup-panel" id="setup-panel">
-      <div class="setup-row">
-        <span class="setup-label">1. 난이도</span>
-        <div class="btn-group" id="diff-group">
-          <button class="opt-btn diff-btn active" data-diff="beginner">초급 (25×25)<small data-best="beginner"></small></button>
-          <button class="opt-btn diff-btn" data-diff="intermediate">중급 (33×33)<small data-best="intermediate"></small></button>
-          <button class="opt-btn diff-btn" data-diff="advanced">고급 (41×41)<small data-best="advanced"></small></button>
-        </div>
-      </div>
-
-      <div class="setup-row">
-        <span class="setup-label">2. 환경 / 계절</span>
-        <div class="btn-group" id="env-group">
-          <button class="opt-btn active" data-env="spring">봄 (신록·꽃잎)</button>
-          <button class="opt-btn" data-env="summer">여름 (강렬한 태양·짙은 녹음)</button>
-          <button class="opt-btn" data-env="autumn">가을 (단풍·낙엽)</button>
-          <button class="opt-btn" data-env="winter">겨울 (설원·눈발)</button>
-        </div>
-      </div>
-
-      <div class="setup-row">
-        <span class="setup-label">3. 초기 시각</span>
-        <div class="range-box">
-          <button class="opt-btn" data-preset-hour="6.5">일출</button>
-          <button class="opt-btn" data-preset-hour="12.5">정오</button>
-          <button class="opt-btn" data-preset-hour="17.8">일몰</button>
-          <button class="opt-btn" data-preset-hour="23.5">심야</button>
-          <input type="range" id="time-slider" min="0" max="24" step="0.5" value="10.0" />
-          <span class="val-pill" id="time-val">10:00</span>
-        </div>
-      </div>
-
-      <div class="setup-row">
-        <span class="setup-label">4. 시간 배율 (n배)</span>
-        <div class="range-box">
-          <button class="opt-btn" data-rate="0">정지 (0배)</button>
-          <button class="opt-btn active" data-rate="1">1배</button>
-          <button class="opt-btn" data-rate="10">10배</button>
-          <button class="opt-btn" data-rate="60">60배</button>
-          <button class="opt-btn" data-rate="240">240배</button>
-          <input type="range" id="rate-slider" min="0" max="600" step="1" value="1" />
-          <span class="val-pill" id="rate-val">1.0x</span>
-        </div>
-      </div>
-
-      <div class="setup-row">
-        <span class="setup-label">5. 벽 재질</span>
-        <div class="btn-group">
-          <button class="opt-btn active" data-wall-style="brick">고대 벽돌</button>
-          <button class="opt-btn" data-wall-style="ashlar">사암 블록</button>
-          <button class="opt-btn" data-wall-style="cobble">자갈 석벽</button>
-          <button class="opt-btn" data-wall-style="plank">목재 판자</button>
-          <button class="opt-btn" data-wall-style="hedge">생울타리</button>
-          <button class="opt-btn" data-wall-style="marble">대리석</button>
-          <button class="opt-btn" data-wall-style="basalt">흑요석</button>
-        </div>
-      </div>
-
-      <div class="setup-row">
-        <span class="setup-label">6. 벽 모양</span>
-        <div class="btn-group">
-          <button class="opt-btn active" data-wall-shape="block">기본 블록</button>
-          <button class="opt-btn" data-wall-shape="tall">높은 성벽</button>
-          <button class="opt-btn" data-wall-shape="low">낮은 담장 (너머가 보임)</button>
-          <button class="opt-btn" data-wall-shape="battlement">톱니 성곽</button>
-          <button class="opt-btn" data-wall-shape="ruined">무너진 유적</button>
-        </div>
-      </div>
-
-      <div class="setup-row">
-        <span class="setup-label">7. 벽 색상</span>
-        <div class="range-box">
-          <button class="opt-btn active" data-wall-color="default">재질 기본색</button>
-          <button class="color-chip" data-wall-color="#f2efe6" style="background:#f2efe6" title="흰 석회"></button>
-          <button class="color-chip" data-wall-color="#d9b77e" style="background:#d9b77e" title="황토"></button>
-          <button class="color-chip" data-wall-color="#c0563f" style="background:#c0563f" title="붉은 벽돌"></button>
-          <button class="color-chip" data-wall-color="#6f9bd1" style="background:#6f9bd1" title="하늘색"></button>
-          <button class="color-chip" data-wall-color="#7bbf6a" style="background:#7bbf6a" title="연두"></button>
-          <button class="color-chip" data-wall-color="#9a7fc7" style="background:#9a7fc7" title="보라"></button>
-          <input type="color" id="wall-color" value="#c9bea8" title="직접 고르기" />
-        </div>
-      </div>
-
-      <div class="setup-row">
-        <span class="setup-label">8. 화면 밝기·효과</span>
-        <div class="range-box">
-          <button class="opt-btn active" id="effects-btn">✨ 빛 효과 켜짐</button>
-          <input type="range" id="brightness-slider" min="0.6" max="2.6" step="0.05" value="1.35" />
-          <span class="val-pill" id="brightness-val">135%</span>
-        </div>
-      </div>
-
-      <div class="setup-row">
-        <span class="setup-label">9. 소리</span>
-        <div class="range-box volume-box">
-          <button class="opt-btn active" id="mute-btn">🔊 소리 켜짐</button>
-          <label class="vol">전체
-            <input type="range" min="0" max="100" step="1" value="80" data-volume="master" />
-            <span class="val-pill small" data-volume-val="master">80%</span>
-          </label>
-          <label class="vol">효과음
-            <input type="range" min="0" max="100" step="1" value="90" data-volume="sfx" />
-            <span class="val-pill small" data-volume-val="sfx">90%</span>
-          </label>
-          <label class="vol">환경음
-            <input type="range" min="0" max="100" step="1" value="60" data-volume="ambient" />
-            <span class="val-pill small" data-volume-val="ambient">60%</span>
-          </label>
-        </div>
-      </div>
+<body data-state="menu">
+  <!-- 시작 화면: 난이도를 고르면 바로 시작 -->
+  <div id="start-screen" class="screen">
+    <h1>고대 미로 탐험</h1>
+    <p class="subtitle">난이도를 고르면 바로 탐험이 시작됩니다</p>
+    <div class="diff-cards">
+      <button class="diff-card" data-diff="beginner">
+        <span class="name">초급</span><span class="size">25 × 25</span>
+        <span class="best" data-best="beginner"></span><span class="key">키보드 1</span>
+      </button>
+      <button class="diff-card" data-diff="intermediate">
+        <span class="name">중급</span><span class="size">33 × 33</span>
+        <span class="best" data-best="intermediate"></span><span class="key">키보드 2</span>
+      </button>
+      <button class="diff-card" data-diff="advanced">
+        <span class="name">고급</span><span class="size">41 × 41</span>
+        <span class="best" data-best="advanced"></span><span class="key">키보드 3</span>
+      </button>
     </div>
-
-    <button id="start-cta">탐험 시작 (마우스 시점 잠금)</button>
-    <p>
-      <b>W A S D / 방향키 / 마우스 휠</b>: 이동 &nbsp;|&nbsp;
-      <b>Shift</b>: 달리기(스태미나 소모) &nbsp;|&nbsp;
-      <b>Ctrl</b>: 느리게 걷기(회복 촉진) &nbsp;|&nbsp;
-      <b>Space</b>: 점프<br>
-      <b>[ / ]</b>: 시간 배율 조절 &nbsp;|&nbsp; <b>1·2·3</b>: 난이도 변경(설정 화면) &nbsp;|&nbsp;
-      <b>M</b>: 미니맵 &nbsp;|&nbsp; <b>N</b>: 소리 켜기/끄기 &nbsp;|&nbsp; <b>- / =</b>: 밝기 &nbsp;|&nbsp; <b>Enter</b>: 시작/계속 &nbsp;|&nbsp; <b>ESC</b>: 일시정지
+    <p class="help">
+      <b>WASD·방향키·휠</b> 이동 · <b>Shift</b> 달리기 · <b>Ctrl</b> 천천히 · <b>Space</b> 점프 · <b>M</b> 미니맵<br>
+      <b>ESC</b> 일시정지 및 설정 (시간대·게임 속도·계절·재질·소리)
     </p>
   </div>
 
-  <div id="notice" class="is-hidden"></div>
-  <div id="fade"></div>
+  <!-- 일시정지 + 설정 화면 -->
+  <div id="pause-screen" class="screen is-hidden">
+    <div class="pause-layout">
+      <div class="pause-side">
+        <h1>일시정지</h1>
+        <button id="resume-btn" class="primary-btn">▶ 계속하기 (Enter)</button>
+        <button id="main-menu-btn" class="secondary-btn">메인 화면으로</button>
+        <p class="help">
+          설정은 바로 적용되고 자동 저장됩니다.<br>
+          <b>[ / ]</b> 게임 속도 · <b>- / =</b> 밝기<br>
+          <b>N</b> 음소거 · <b>M</b> 미니맵
+        </p>
+      </div>
 
+      <div id="settings-panel">
+        <div class="setting-row">
+          <span class="setting-label">시간대</span>
+          <div class="btn-group">
+            <button class="opt-btn" data-setting="timeOfDay" data-value="sunrise">일출</button>
+            <button class="opt-btn" data-setting="timeOfDay" data-value="day">낮</button>
+            <button class="opt-btn" data-setting="timeOfDay" data-value="sunset">일몰</button>
+            <button class="opt-btn" data-setting="timeOfDay" data-value="night">밤</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">게임 속도</span>
+          <div class="btn-group">
+            <button class="opt-btn" data-setting="gameSpeed" data-value="0.5">0.5배</button>
+            <button class="opt-btn" data-setting="gameSpeed" data-value="1">1배</button>
+            <button class="opt-btn" data-setting="gameSpeed" data-value="1.5">1.5배</button>
+            <button class="opt-btn" data-setting="gameSpeed" data-value="2">2배</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">계절</span>
+          <div class="btn-group">
+            <button class="opt-btn" data-setting="season" data-value="spring">봄</button>
+            <button class="opt-btn" data-setting="season" data-value="summer">여름</button>
+            <button class="opt-btn" data-setting="season" data-value="autumn">가을</button>
+            <button class="opt-btn" data-setting="season" data-value="winter">겨울</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">벽 재질</span>
+          <div class="btn-group">
+            <button class="opt-btn" data-setting="wallMaterial" data-value="brick">붉은 벽돌</button>
+            <button class="opt-btn" data-setting="wallMaterial" data-value="sandBrick">황토 벽돌</button>
+            <button class="opt-btn" data-setting="wallMaterial" data-value="block">매끈한 블록</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">바닥 재질</span>
+          <div class="btn-group">
+            <button class="opt-btn" data-setting="floorMaterial" data-value="block">기본 블록</button>
+            <button class="opt-btn" data-setting="floorMaterial" data-value="brick">벽돌 포장</button>
+            <button class="opt-btn" data-setting="floorMaterial" data-value="tile">매끈한 타일</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">오디오</span>
+          <div class="btn-group">
+            <button class="opt-btn" data-toggle="muted" data-on="🔇 음소거됨" data-off="🔊 소리 켜짐">🔊 소리 켜짐</button>
+            <label class="slider">전체
+              <input type="range" min="0" max="100" step="1" data-setting="masterVolume" data-scale="0.01" />
+              <span class="val-pill" data-setting-val="masterVolume"></span>
+            </label>
+            <label class="slider">효과음
+              <input type="range" min="0" max="100" step="1" data-setting="sfxVolume" data-scale="0.01" />
+              <span class="val-pill" data-setting-val="sfxVolume"></span>
+            </label>
+            <label class="slider">환경음
+              <input type="range" min="0" max="100" step="1" data-setting="ambientVolume" data-scale="0.01" />
+              <span class="val-pill" data-setting-val="ambientVolume"></span>
+            </label>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">화면</span>
+          <div class="btn-group">
+            <button class="opt-btn" data-toggle="effects" data-on="✨ 빛 효과 켜짐" data-off="빛 효과 꺼짐 (빠름)">✨ 빛 효과 켜짐</button>
+            <label class="slider">밝기
+              <input type="range" min="0.6" max="2.6" step="0.05" data-setting="brightness" />
+              <span class="val-pill" data-setting-val="brightness"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 플레이 HUD -->
   <div id="hud">
-    난이도: <b id="diff-text">초급</b> &nbsp;|&nbsp; 환경: <b id="env-text">봄</b><br>
-    시각: <b id="clock-text">10:00</b> (<span id="phase-text">오전</span>) &nbsp;|&nbsp; 흐름: <b id="rate-hud">1.0x</b><br>
+    난이도: <b id="diff-text">초급</b> &nbsp;|&nbsp; 계절: <b id="env-text">봄</b><br>
+    시각: <b id="clock-text">06:30</b> (<span id="phase-text">새벽·일출</span>) &nbsp;|&nbsp; 속도: <b id="speed-text">1x</b><br>
     상태: <span id="status-text">대기 중</span> &nbsp;|&nbsp; 모드: <span class="move-badge" id="move-mode">일반 걷기</span><br>
     경과: <span id="timer">0.0</span>초
     <div class="stamina-wrap">
-      <div class="stamina-label">
-        <span>스태미나</span>
-        <span id="stamina-val">100 / 100</span>
-      </div>
-      <div class="stamina-bar-bg">
-        <div class="stamina-bar-fill" id="stamina-bar"></div>
-      </div>
+      <div class="stamina-label"><span>스태미나</span><span id="stamina-val">100 / 100</span></div>
+      <div class="stamina-bar-bg"><div class="stamina-bar-fill" id="stamina-bar"></div></div>
     </div>
   </div>
 
   <div id="crosshair"></div>
   <canvas id="minimap" width="196" height="196"></canvas>
 
+  <!-- 클리어 화면 -->
   <div id="clear-banner" class="is-hidden">
     <h2>미로 탈출 성공!</h2>
     <div id="clear-stars" class="stars"></div>
@@ -366,8 +341,12 @@
     <p id="clear-best"></p>
     <p id="clear-goal"></p>
     <p id="clear-summary"></p>
-    <p class="clear-hint">클릭하거나 Enter 키를 눌러 설정 화면으로 돌아가 다시 도전하세요.</p>
+    <button id="new-challenge-btn" class="primary-btn">새 도전</button>
+    <p class="clear-hint">Enter 키로도 메인 화면으로 돌아갈 수 있습니다.</p>
   </div>
+
+  <div id="notice" class="is-hidden"></div>
+  <div id="fade"></div>
 
   <script type="importmap">
     {

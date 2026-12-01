@@ -1,12 +1,12 @@
-// 초기화와 전체 시스템 연결
+// 게임 초기화와 모듈 연결
+//
+// 흐름: 시작 화면에서 난이도 선택 → 즉시 미로 생성·시작
+//       플레이 중 ESC → 일시정지 + 설정 화면 → 재개 / 메인 화면
+//       출구 도달 → 클리어 화면 → 새 도전(메인 화면)
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 
-import {
-  RENDER, TIME, PLAYER, MAZE, RATING, ENV_PRESETS, WALL_STYLES, WALL_SHAPES,
-  DEFAULT_WALL_STYLE, DEFAULT_WALL_SHAPE,
-} from './config.js';
-import { MAZES } from './maze-data.js';
+import { RENDER, PLAYER, MAZE, RATING, TIME_OF_DAY, GAME_SPEEDS } from './config.js';
 import { GameState } from './GameState.js';
 import { GameLoop } from './GameLoop.js';
 import { ResourceManager } from './ResourceManager.js';
@@ -16,18 +16,18 @@ import { InputController } from './InputController.js';
 import { PlayerController } from './PlayerController.js';
 import { HUD } from './HUD.js';
 import { SaveData } from './SaveData.js';
+import { Settings, SettingsPanel } from './Settings.js';
 import { AudioManager } from './AudioManager.js';
 import { PostFX } from './PostFX.js';
 import { CinematicCamera } from './CinematicCamera.js';
 
-// 1. 렌더러·씬·카메라
+// ── 1. 렌더러·씬·카메라 ───────────────────────────────────────
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER.MAX_PIXEL_RATIO));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = RENDER.DEFAULT_BRIGHTNESS;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -36,19 +36,24 @@ const camera = new THREE.PerspectiveCamera(
 );
 const controls = new PointerLockControls(camera, document.body);
 
-// 2. 시스템 생성
+// ── 2. 시스템 생성 ────────────────────────────────────────────
 const gameState = new GameState();
+const settings = new Settings();
+const save = new SaveData();
 const resources = new ResourceManager();
 const environment = new Environment({ scene, camera, resources });
-const maze = new Maze({ scene, resources });
+const maze = new Maze({
+  scene,
+  resources,
+  anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
+});
 const input = new InputController({
   isActive: () => gameState.isPlaying(),
   wheelStep: PLAYER.WHEEL_STEP,
 });
 const player = new PlayerController({ camera, maze, input });
 const hud = new HUD();
-const save = new SaveData();
-const audio = new AudioManager(save.settings.volumes);
+const audio = new AudioManager();
 const postFX = new PostFX({ renderer, scene, camera });
 const cinematic = new CinematicCamera(camera);
 
@@ -59,8 +64,6 @@ const loop = new GameLoop({
     const { par3, par2 } = parTimes();
     const stars = elapsed <= par3 ? 3 : elapsed <= par2 ? 2 : 1;
     const result = save.submitClear(maze.key, { time: elapsed, stars });
-
-    // 순서 중요: 상태를 먼저 cleared로 바꿔야 unlock 이벤트가 paused로 덮어쓰지 않습니다.
     hud.showClearResult({
       elapsed,
       stars,
@@ -69,122 +72,83 @@ const loop = new GameLoop({
       previousBest: result.previousBest,
       summary: `${maze.label} (${maze.cols}×${maze.rows}) · ${environment.preset.label} · 종료 시각 ${environment.clockText}`,
     });
-    hud.setRecords(save.data.records);
+    hud.setRecords(save.records);
+    // 순서 중요: 상태를 먼저 cleared로 바꿔야 unlock 이벤트가 paused로 덮어쓰지 않습니다.
     gameState.set('cleared');
     controls.unlock();
   },
 });
 
-// 3. 게임 동작 — 설정 변경은 메뉴·일시정지 화면에서만 허용
-const canEditSetup = () => gameState.is('menu', 'paused');
+// ── 3. 설정 → 게임 반영 ───────────────────────────────────────
+// 설정 값이 바뀔 때마다(그리고 시작 시 한 번) 해당 모듈에 즉시 반영합니다.
+const syncClock = () => hud.updateClock(environment.clockText, environment.phaseLabel);
 
+const APPLY_SETTING = {
+  timeOfDay: (v) => { environment.setTimeHours(TIME_OF_DAY[v].hours); syncClock(); },
+  gameSpeed: (v) => { loop.speed = v; hud.setSpeed(v); },
+  season: (v) => {
+    const preset = environment.setEnvironment(v);
+    audio.setEnvironment(v);
+    hud.setEnvironment(preset.label);
+    syncClock();
+  },
+  wallMaterial: (v) => maze.setWallMaterial(v),
+  floorMaterial: (v) => maze.setFloorMaterial(v),
+  masterVolume: (v) => audio.setVolumes({ master: v }),
+  sfxVolume: (v) => audio.setVolumes({ sfx: v }),
+  ambientVolume: (v) => audio.setVolumes({ ambient: v }),
+  muted: (v) => audio.setVolumes({ muted: v }),
+  brightness: (v) => { renderer.toneMappingExposure = v; },
+  effects: (v) => postFX.setEnabled(v),
+};
+settings.subscribe((key, value) => APPLY_SETTING[key]?.(value));
+new SettingsPanel(document.getElementById('settings-panel'), settings);
+
+// ── 4. 게임 흐름 ──────────────────────────────────────────────
 // 별점 기준 시간: 최단 경로(+시작 아치까지 1칸)를 걷기 속도로 걸은 시간의 배수
 function parTimes() {
   const ideal = ((maze.pathLength + 1) * MAZE.CELL_SIZE) / PLAYER.WALK_SPEED;
   return { par3: ideal * RATING.THREE_STAR, par2: ideal * RATING.TWO_STAR };
 }
 
+// 새 도전 준비: 위치·스태미나·타이머 초기화, 시각은 설정한 시간대로
 function resetRun() {
   player.reset();
   loop.resetElapsed();
   input.clear();
+  environment.setTimeHours(TIME_OF_DAY[settings.get('timeOfDay')].hours);
+  syncClock();
   hud.resetRun(player.status);
 }
 
-function changeDifficulty(key) {
-  if (!canEditSetup()) return;
-  maze.load(key);
-  hud.setDifficulty(maze);
-  save.updateSettings({ difficulty: key });
+function loadDifficulty(key) {
+  if (maze.key !== key) {
+    maze.load(key);
+    hud.setDifficulty(maze);
+  }
   resetRun();
-  // 일시정지 중에 난이도를 바꾸면 진행 중이던 도전은 끝나고 새 도전 대기로 돌아갑니다.
-  if (gameState.current === 'paused') gameState.set('menu');
 }
 
-function changeEnvironment(key) {
-  if (!canEditSetup()) return;
-  const preset = environment.setEnvironment(key);
-  maze.applyPalette(preset);
-  audio.setEnvironment(key);
-  hud.setEnvironment(key, preset.label);
-  save.updateSettings({ environment: key });
-  hud.updateClock(environment.clockText, environment.phaseLabel);
+// 시작 화면: 난이도를 고르면 미로를 만들고 바로 시작합니다.
+function selectDifficulty(key) {
+  if (gameState.current !== 'menu') return;
+  loadDifficulty(key);
+  requestLock();
 }
 
-function setTimeHours(hours) {
-  if (!canEditSetup()) return;
-  environment.setTimeHours(hours);
-  hud.setTimeSetting(environment.timeHours, environment.clockText);
-  save.updateSettings({ timeHours: environment.timeHours });
-  hud.updateClock(environment.clockText, environment.phaseLabel);
+function resume() {
+  if (gameState.current === 'paused') requestLock();
 }
 
-function setTimeRate(rate) {
-  environment.setTimeScale(rate);
-  hud.setTimeRate(environment.timeScale);
-  save.updateSettings({ timeScale: environment.timeScale });
+// 일시정지 → 메인 화면, 클리어 → 새 도전 (둘 다 시작 화면으로)
+function returnToMenu() {
+  if (!gameState.can('menu')) return;
+  resetRun();
+  gameState.set('menu');
 }
 
-// 벽 디자인 — 충돌 판정은 바뀌지 않으므로 일시정지 중에 바꿔도 위치가 유지됩니다.
-function setWallStyle(key) {
-  if (!canEditSetup()) return;
-  maze.setWallStyle(key);
-  hud.setWallDesign(maze);
-  save.updateSettings({ wallStyle: key });
-}
-
-function setWallShape(key) {
-  if (!canEditSetup()) return;
-  maze.setWallShape(key);
-  hud.setWallDesign(maze);
-  save.updateSettings({ wallShape: key });
-}
-
-function setWallColor(hex) {
-  if (!canEditSetup()) return;
-  maze.setWallColor(hex);
-  hud.setWallDesign(maze);
-  save.updateSettings({ wallColor: hex });
-}
-
-// 밝기(톤매핑 노출) — 밤에 어두우면 플레이 중에도 -/= 키로 조절할 수 있습니다.
-function setBrightness(value) {
-  const v = THREE.MathUtils.clamp(Math.round(value * 20) / 20, RENDER.MIN_BRIGHTNESS, RENDER.MAX_BRIGHTNESS);
-  renderer.toneMappingExposure = v;
-  hud.setBrightness(v);
-  save.updateSettings({ brightness: v });
-  return v;
-}
-
-// 빛 번짐·색감 효과 — 느린 PC에서는 끄면 프레임이 올라갑니다.
-function setEffects(on) {
-  postFX.setEnabled(on);
-  hud.setEffects(on);
-  save.updateSettings({ effects: on });
-}
-
-// 소리 — channel: 'master' | 'sfx' | 'ambient', value: 0~1
-function setVolume(channel, value) {
-  audio.setVolumes({ [channel]: THREE.MathUtils.clamp(value, 0, 1) });
-  hud.setVolumes(audio.volumes);
-  save.updateSettings({ volumes: { ...audio.volumes } });
-}
-
-function toggleMute() {
-  const muted = audio.toggleMute();
-  hud.setVolumes(audio.volumes);
-  save.updateSettings({ volumes: { ...audio.volumes } });
-  if (gameState.isPlaying()) hud.showNotice(muted ? '소리 꺼짐 (N)' : '소리 켜짐 (N)', 900);
-}
-
-// 브라우저는 사용자 입력 전 소리 재생을 막으므로, 첫 클릭·키 입력 때 오디오를 켭니다.
-const unlockAudio = () => audio.unlock();
-window.addEventListener('pointerdown', unlockAudio, { capture: true });
-window.addEventListener('keydown', unlockAudio, { capture: true });
-
-// 마우스 시점 잠금 요청. 실패하면 이유를 화면에 알려줍니다.
-function startOrResume() {
-  if (!canEditSetup()) return;
+// 마우스 시점 잠금 요청. 실제 상태 전환은 잠금이 허용된 뒤('lock' 이벤트) 일어납니다.
+function requestLock() {
   if (typeof document.body.requestPointerLock !== 'function') {
     hud.showNotice('이 브라우저는 마우스 잠금을 지원하지 않습니다. Chrome 또는 Edge에서 열어 주세요.');
     return;
@@ -202,13 +166,7 @@ document.addEventListener('pointerlockerror', () => {
   hud.showNotice('마우스 잠금이 차단되었습니다. 미리보기 창이 아닌 일반 브라우저 탭에서 열어 주세요.', 6000);
 });
 
-function returnToMenu() {
-  if (gameState.current !== 'cleared') return;
-  resetRun();
-  gameState.set('menu');
-}
-
-// 4. 상태 ↔ 화면 · 포인터 잠금 동기화
+// ── 5. 상태 ↔ 화면 · 포인터 잠금 동기화 ───────────────────────
 gameState.subscribe((state, previous) => {
   hud.setState(state);
   audio.setActive(state === 'playing');
@@ -222,7 +180,7 @@ gameState.subscribe((state, previous) => {
 });
 
 controls.addEventListener('lock', () => {
-  if (canEditSetup()) gameState.set('playing');
+  if (gameState.is('menu', 'paused')) gameState.set('playing');
 });
 
 controls.addEventListener('unlock', () => {
@@ -230,52 +188,56 @@ controls.addEventListener('unlock', () => {
   if (gameState.current === 'playing') gameState.set('paused');
 });
 
-// 5. 입력 연결
+// ── 6. 입력 연결 ──────────────────────────────────────────────
 hud.bindControls({
-  onStart: startOrResume,
-  onDifficulty: changeDifficulty,
-  onEnvironment: changeEnvironment,
-  onTimeHours: setTimeHours,
-  onTimeRate: setTimeRate,
-  onDismissClear: returnToMenu,
-  onWallStyle: setWallStyle,
-  onWallShape: setWallShape,
-  onWallColor: setWallColor,
-  onBrightness: setBrightness,
-  onVolume: setVolume,
-  onToggleMute: toggleMute,
+  onSelectDifficulty: selectDifficulty,
+  onResume: resume,
+  onMainMenu: returnToMenu,
+  onNewChallenge: returnToMenu,
   onButtonClick: () => audio.ui(),
-  onToggleEffects: () => setEffects(!postFX.enabled),
 });
 
-input.on('toggleMute', toggleMute);
+// 브라우저는 사용자 입력 전 소리 재생을 막으므로, 첫 클릭·키 입력 때 오디오를 켭니다.
+const unlockAudio = () => audio.unlock();
+window.addEventListener('pointerdown', unlockAudio, { capture: true });
+window.addEventListener('keydown', unlockAudio, { capture: true });
 
-input.on('brightnessDown', () => {
-  const v = setBrightness(renderer.toneMappingExposure - 0.1);
-  if (gameState.isPlaying()) hud.showNotice(`밝기 ${Math.round(v * 100)}%`, 900);
-});
-input.on('brightnessUp', () => {
-  const v = setBrightness(renderer.toneMappingExposure + 0.1);
-  if (gameState.isPlaying()) hud.showNotice(`밝기 ${Math.round(v * 100)}%`, 900);
-});
+const notifyIfPlaying = (text) => {
+  if (gameState.isPlaying()) hud.showNotice(text, 900);
+};
 
 input.on('jump', () => {
   if (gameState.isPlaying() && player.jump()) audio.jump();
 });
 input.on('toggleMinimap', () => hud.toggleMinimap());
-input.on('selectDifficulty', (key) => changeDifficulty(key));
-input.on('timeRateDown', () => {
-  const s = environment.timeScale;
-  setTimeRate(s - (s > 20 ? 20 : 1));
-});
-input.on('timeRateUp', () => {
-  const s = environment.timeScale;
-  setTimeRate(s + (s >= 20 ? 20 : 1));
+input.on('selectDifficulty', (key) => selectDifficulty(key));
+input.on('toggleMute', () => {
+  settings.set('muted', !settings.get('muted'));
+  notifyIfPlaying(settings.get('muted') ? '음소거 (N)' : '소리 켜짐 (N)');
 });
 input.on('confirm', () => {
-  if (gameState.current === 'cleared') returnToMenu();
-  else startOrResume();
+  if (gameState.current === 'paused') resume();
+  else if (gameState.current === 'cleared') returnToMenu();
 });
+
+// 게임 속도 [ / ]
+const stepSpeed = (dir) => {
+  const i = GAME_SPEEDS.indexOf(settings.get('gameSpeed'));
+  const next = GAME_SPEEDS[Math.min(GAME_SPEEDS.length - 1, Math.max(0, i + dir))];
+  settings.set('gameSpeed', next);
+  notifyIfPlaying(`게임 속도 ${next}x`);
+};
+input.on('speedDown', () => stepSpeed(-1));
+input.on('speedUp', () => stepSpeed(1));
+
+// 밝기 - / =
+const stepBrightness = (delta) => {
+  const v = Math.round((settings.get('brightness') + delta) * 20) / 20;
+  settings.set('brightness', THREE.MathUtils.clamp(v, RENDER.MIN_BRIGHTNESS, RENDER.MAX_BRIGHTNESS));
+  notifyIfPlaying(`밝기 ${Math.round(settings.get('brightness') * 100)}%`);
+};
+input.on('brightnessDown', () => stepBrightness(-0.1));
+input.on('brightnessUp', () => stepBrightness(0.1));
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -284,7 +246,7 @@ window.addEventListener('resize', () => {
   postFX.setSize(window.innerWidth, window.innerHeight);
 });
 
-// 6. 페이지를 떠날 때 자원 정리
+// ── 7. 페이지를 떠날 때 자원 정리 ─────────────────────────────
 window.addEventListener('pagehide', () => {
   loop.stop();
   input.dispose();
@@ -295,24 +257,10 @@ window.addEventListener('pagehide', () => {
   audio.dispose();
 });
 
-// 7. 저장된 설정 복원 (없거나 잘못된 값이면 기본값) 후 루프 시작
-// 복원 중에도 각 함수가 설정을 다시 저장하므로 원본을 먼저 복사해 둡니다.
-const saved = { ...save.settings };
-const pick = (value, table, fallback) => (typeof value === 'string' && value in table ? value : fallback);
-const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
-
-maze.setWallStyle(pick(saved.wallStyle, WALL_STYLES, DEFAULT_WALL_STYLE));
-maze.setWallShape(pick(saved.wallShape, WALL_SHAPES, DEFAULT_WALL_SHAPE));
-maze.setWallColor(isNum(saved.wallColor) ? saved.wallColor : null);
-changeEnvironment(pick(saved.environment, ENV_PRESETS, 'spring'));
-changeDifficulty(pick(saved.difficulty, MAZES, 'beginner'));
-setTimeHours(isNum(saved.timeHours) ? saved.timeHours : TIME.DEFAULT_HOURS);
-setTimeRate(isNum(saved.timeScale) ? saved.timeScale : TIME.DEFAULT_SCALE);
-setBrightness(isNum(saved.brightness) ? saved.brightness : RENDER.DEFAULT_BRIGHTNESS);
-hud.setWallDesign(maze);
-hud.setRecords(save.data.records);
-hud.setVolumes(audio.volumes);
-setEffects(save.settings.effects ?? true);
+// ── 8. 시작 ───────────────────────────────────────────────────
+// 시작 화면 뒤 시네마틱 배경용으로 초급 미로를 미리 만들어 둡니다.
+loadDifficulty('beginner');
+hud.setRecords(save.records);
 loop.start();
 
 // index.html의 부팅 감시 스크립트에 정상 시작을 알립니다.

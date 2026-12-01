@@ -1,4 +1,5 @@
-// HUD, 설정 화면, 클리어 배너, 미니맵 — 게임 DOM은 모두 이 모듈이 다룹니다.
+// 화면 표시: 시작·일시정지·클리어 화면 전환, 플레이 HUD, 미니맵, 안내 문구
+// (설정 버튼·슬라이더 연결은 Settings.js의 SettingsPanel이 담당)
 import { MOVE_MODE } from './PlayerController.js';
 import { CELL } from './config.js';
 
@@ -9,11 +10,6 @@ const STATE_LABELS = {
   playing: '탐험 중',
   paused: '일시정지',
   cleared: '탈출 완료!',
-};
-
-const START_LABELS = {
-  menu: '탐험 시작 (마우스 시점 잠금)',
-  paused: '탐험 계속 (마우스 시점 잠금)',
 };
 
 const MODE_VIEW = {
@@ -34,183 +30,81 @@ const MINIMAP_FLOOR = '#1b211d';
 export class HUD {
   constructor() {
     this.el = {
-      overlay: $('overlay'),
-      setupPanel: $('setup-panel'),
-      startButton: $('start-cta'),
+      startScreen: $('start-screen'),
+      pauseScreen: $('pause-screen'),
+      clearBanner: $('clear-banner'),
       diffText: $('diff-text'),
       envText: $('env-text'),
       clockText: $('clock-text'),
       phaseText: $('phase-text'),
-      rateHud: $('rate-hud'),
+      speedText: $('speed-text'),
       statusText: $('status-text'),
       moveMode: $('move-mode'),
       timer: $('timer'),
       staminaVal: $('stamina-val'),
       staminaBar: $('stamina-bar'),
       minimap: $('minimap'),
-      clearBanner: $('clear-banner'),
       clearSummary: $('clear-summary'),
       clearTime: $('clear-time'),
       clearStars: $('clear-stars'),
       clearBest: $('clear-best'),
       clearGoal: $('clear-goal'),
-      timeSlider: $('time-slider'),
-      timeVal: $('time-val'),
-      rateSlider: $('rate-slider'),
-      rateVal: $('rate-val'),
-      wallColor: $('wall-color'),
-      brightnessSlider: $('brightness-slider'),
-      brightnessVal: $('brightness-val'),
       notice: $('notice'),
-      muteButton: $('mute-btn'),
-      effectsButton: $('effects-btn'),
+      fade: $('fade'),
     };
-    this.volumeSliders = [...document.querySelectorAll('[data-volume]')];
     this.noticeTimer = null;
+    this.lastMode = null;
 
     this.mmCtx = this.el.minimap.getContext('2d');
     this.mmBase = document.createElement('canvas'); // 미로 배경을 미리 그려둔 캔버스
     this.mmBase.width = this.el.minimap.width;
     this.mmBase.height = this.el.minimap.height;
-
-    this.lastMode = null;
   }
 
-  // 설정 화면·배너의 사용자 조작을 콜백으로 연결합니다.
-  bindControls({
-    onStart, onDifficulty, onEnvironment, onTimeHours, onTimeRate, onDismissClear,
-    onWallStyle, onWallShape, onWallColor, onBrightness,
-    onVolume, onToggleMute, onButtonClick, onToggleEffects,
-  }) {
+  // 화면 버튼을 콜백으로 연결합니다.
+  bindControls({ onSelectDifficulty, onResume, onMainMenu, onNewChallenge, onButtonClick }) {
     const { el } = this;
-    const each = (selector, fn) => document.querySelectorAll(selector).forEach(fn);
-
-    // 설정 화면의 모든 버튼에 클릭음
-    el.overlay.addEventListener('click', (e) => {
-      if (e.target.closest('button')) onButtonClick();
+    el.startScreen.querySelectorAll('[data-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => onSelectDifficulty(btn.dataset.diff));
     });
+    $('resume-btn').addEventListener('click', () => onResume());
+    $('main-menu-btn').addEventListener('click', () => onMainMenu());
+    $('new-challenge-btn').addEventListener('click', () => onNewChallenge());
 
-    for (const slider of this.volumeSliders) {
-      slider.addEventListener('input', () => onVolume(slider.dataset.volume, Number(slider.value) / 100));
+    // 화면 위 모든 버튼에 클릭음
+    for (const screen of [el.startScreen, el.pauseScreen, el.clearBanner]) {
+      screen.addEventListener('click', (e) => {
+        if (e.target.closest('button')) onButtonClick();
+      });
     }
-    el.muteButton.addEventListener('click', () => onToggleMute());
-    el.effectsButton.addEventListener('click', () => onToggleEffects());
-
-    el.startButton.addEventListener('click', (e) => {
-      e.stopPropagation();
-      onStart();
-    });
-    el.overlay.addEventListener('click', (e) => {
-      if (e.target.closest('#setup-panel')) return;
-      onStart();
-    });
-
-    each('#diff-group [data-diff]', (btn) => btn.addEventListener('click', () => onDifficulty(btn.dataset.diff)));
-    each('#env-group [data-env]', (btn) => btn.addEventListener('click', () => onEnvironment(btn.dataset.env)));
-    each('[data-preset-hour]', (btn) => btn.addEventListener('click', () => onTimeHours(Number(btn.dataset.presetHour))));
-    each('[data-rate]', (btn) => btn.addEventListener('click', () => onTimeRate(Number(btn.dataset.rate))));
-
-    el.timeSlider.addEventListener('input', () => onTimeHours(Number(el.timeSlider.value)));
-    el.rateSlider.addEventListener('input', () => onTimeRate(Number(el.rateSlider.value)));
-
-    each('[data-wall-style]', (btn) => btn.addEventListener('click', () => onWallStyle(btn.dataset.wallStyle)));
-    each('[data-wall-shape]', (btn) => btn.addEventListener('click', () => onWallShape(btn.dataset.wallShape)));
-    each('[data-wall-color]', (btn) => btn.addEventListener('click', () => {
-      const v = btn.dataset.wallColor;
-      onWallColor(v === 'default' ? null : parseInt(v.slice(1), 16));
-    }));
-    el.wallColor.addEventListener('input', () => onWallColor(parseInt(el.wallColor.value.slice(1), 16)));
-    el.brightnessSlider.addEventListener('input', () => onBrightness(Number(el.brightnessSlider.value)));
-
-    el.clearBanner.addEventListener('click', () => onDismissClear());
   }
 
-  // 게임 상태에 맞춰 화면 전체를 한 번에 갱신합니다.
+  // 게임 상태에 맞춰 화면을 한 번에 전환합니다.
   setState(state) {
     const { el } = this;
     document.body.dataset.state = state; // CSS가 상태별로 HUD·조준점을 숨깁니다.
-    el.overlay.classList.toggle('is-hidden', state === 'playing' || state === 'cleared');
+    el.startScreen.classList.toggle('is-hidden', state !== 'menu');
+    el.pauseScreen.classList.toggle('is-hidden', state !== 'paused');
     el.clearBanner.classList.toggle('is-hidden', state !== 'cleared');
     el.statusText.textContent = STATE_LABELS[state] ?? state;
-    if (START_LABELS[state]) el.startButton.textContent = START_LABELS[state];
   }
 
   setDifficulty(maze) {
     this.el.diffText.textContent = `${maze.label} (${maze.cols}×${maze.rows})`;
-    this.#setActive('#diff-group [data-diff]', (btn) => btn.dataset.diff === maze.key);
     this.#renderMinimapBase(maze);
   }
 
-  setEnvironment(key, label) {
+  setEnvironment(label) {
     this.el.envText.textContent = label;
-    this.#setActive('#env-group [data-env]', (btn) => btn.dataset.env === key);
+  }
+
+  setSpeed(speed) {
+    this.el.speedText.textContent = `${speed}x`;
   }
 
   updateClock(clockText, phase) {
     this.el.clockText.textContent = clockText;
     this.el.phaseText.textContent = phase;
-  }
-
-  setTimeSetting(hours, clockText) {
-    this.el.timeSlider.value = hours.toFixed(1);
-    this.el.timeVal.textContent = clockText;
-  }
-
-  setTimeRate(rate) {
-    const text = `${rate.toFixed(1)}x`;
-    this.el.rateSlider.value = String(Math.round(rate));
-    this.el.rateVal.textContent = text;
-    this.el.rateHud.textContent = text;
-    this.#setActive('[data-rate]', (btn) => Number(btn.dataset.rate) === rate);
-  }
-
-  // 벽 재질·모양·색 선택 상태를 표시합니다.
-  setWallDesign(maze) {
-    this.#setActive('[data-wall-style]', (btn) => btn.dataset.wallStyle === maze.wallStyleKey);
-    this.#setActive('[data-wall-shape]', (btn) => btn.dataset.wallShape === maze.wallShapeKey);
-    const hex = `#${maze.wallColor.toString(16).padStart(6, '0')}`;
-    this.el.wallColor.value = hex;
-    this.#setActive('[data-wall-color]', (btn) =>
-      maze.customWallColor === null ? btn.dataset.wallColor === 'default' : btn.dataset.wallColor === hex);
-  }
-
-  setBrightness(value) {
-    this.el.brightnessSlider.value = String(value);
-    this.el.brightnessVal.textContent = `${Math.round(value * 100)}%`;
-  }
-
-  // 검은 화면에서 서서히 밝아지는 전환
-  fadeIn() {
-    const fade = document.getElementById('fade');
-    fade.classList.add('instant');
-    void fade.offsetWidth; // 스타일을 즉시 반영시켜 전환이 처음부터 다시 시작되게 합니다.
-    fade.classList.remove('instant');
-  }
-
-  setEffects(on) {
-    this.el.effectsButton.textContent = on ? '✨ 빛 효과 켜짐' : '빛 효과 꺼짐 (빠름)';
-    this.el.effectsButton.classList.toggle('active', on);
-  }
-
-  // volumes: { master, sfx, ambient (0~1), muted }
-  setVolumes(volumes) {
-    for (const slider of this.volumeSliders) {
-      const value = Math.round(volumes[slider.dataset.volume] * 100);
-      slider.value = String(value);
-      const pill = document.querySelector(`[data-volume-val="${slider.dataset.volume}"]`);
-      if (pill) pill.textContent = `${value}%`;
-    }
-    this.el.muteButton.textContent = volumes.muted ? '🔇 소리 꺼짐' : '🔊 소리 켜짐';
-    this.el.muteButton.classList.toggle('active', !volumes.muted);
-  }
-
-  // 화면 하단에 잠깐 안내 문구를 띄웁니다.
-  showNotice(text, ms = 3500) {
-    const { notice } = this.el;
-    notice.textContent = text;
-    notice.classList.remove('is-hidden');
-    clearTimeout(this.noticeTimer);
-    this.noticeTimer = setTimeout(() => notice.classList.add('is-hidden'), ms);
   }
 
   updateTimer(elapsed) {
@@ -255,12 +149,10 @@ export class HUD {
     el.clearBest.textContent = isNewBest
       ? (previousBest === null ? '🏆 첫 기록!' : `🏆 신기록! (이전 ${previousBest.toFixed(1)}초)`)
       : `최고 기록: ${previousBest.toFixed(1)}초`;
-    el.clearGoal.textContent = stars < 3
-      ? `★★★ 목표: ${Math.ceil(par3)}초 이내 탈출`
-      : '최고 등급 달성!';
+    el.clearGoal.textContent = stars < 3 ? `★★★ 목표: ${Math.ceil(par3)}초 이내 탈출` : '최고 등급 달성!';
   }
 
-  // 설정 화면의 난이도 버튼 아래에 최고 기록을 표시합니다.
+  // 시작 화면의 난이도 버튼에 최고 기록을 표시합니다.
   setRecords(records) {
     document.querySelectorAll('[data-best]').forEach((node) => {
       const rec = records[node.dataset.best];
@@ -268,6 +160,23 @@ export class HUD {
         ? `${'★'.repeat(rec.bestStars)}${'☆'.repeat(3 - rec.bestStars)} ${rec.bestTime.toFixed(1)}초`
         : '기록 없음';
     });
+  }
+
+  // 검은 화면에서 서서히 밝아지는 전환
+  fadeIn() {
+    const { fade } = this.el;
+    fade.classList.add('instant');
+    void fade.offsetWidth; // 스타일을 즉시 반영시켜 전환이 처음부터 다시 시작되게 합니다.
+    fade.classList.remove('instant');
+  }
+
+  // 화면 하단에 잠깐 안내 문구를 띄웁니다.
+  showNotice(text, ms = 3500) {
+    const { notice } = this.el;
+    notice.textContent = text;
+    notice.classList.remove('is-hidden');
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => notice.classList.add('is-hidden'), ms);
   }
 
   toggleMinimap() {
@@ -301,9 +210,5 @@ export class HUD {
         ctx.fillRect(c * cellPx, r * cellPx, cellPx, cellPx);
       }
     }
-  }
-
-  #setActive(selector, predicate) {
-    document.querySelectorAll(selector).forEach((btn) => btn.classList.toggle('active', predicate(btn)));
   }
 }

@@ -46,8 +46,6 @@ export const STAMINA = {
 // 시간 흐름
 export const TIME = {
   DEFAULT_HOURS: 10.0,
-  DEFAULT_SCALE: 1,
-  MAX_SCALE: 600,
   HOURS_PER_SECOND: 0.05, // 1배속에서 실제 1초당 게임 시간 (약 3분)
 };
 
@@ -191,25 +189,71 @@ export const AUDIO = {
   BEACON_GAIN: 0.22, // 출구 종소리 크기
 };
 
-// 벽 재질 — pattern은 Maze.js의 절차적 텍스처 종류입니다.
-// 텍스처는 밝은 무채색으로 만들고 color로 색을 입히므로, 색상 선택기로 어떤 색이든 적용할 수 있습니다.
-export const WALL_STYLES = {
-  brick:  { label: '고대 벽돌', pattern: 'brick',  color: 0xc9bea8, roughness: 0.86, metalness: 0.05, bumpScale: 0.16 },
-  ashlar: { label: '사암 블록', pattern: 'ashlar', color: 0xe0c08e, roughness: 0.9,  metalness: 0.02, bumpScale: 0.12 },
-  cobble: { label: '자갈 석벽', pattern: 'cobble', color: 0xa9a59b, roughness: 0.95, metalness: 0.02, bumpScale: 0.22 },
-  plank:  { label: '목재 판자', pattern: 'plank',  color: 0xb07a45, roughness: 0.8,  metalness: 0.0,  bumpScale: 0.1 },
-  hedge:  { label: '생울타리', pattern: 'hedge',  color: 0x5f9a45, roughness: 1.0,  metalness: 0.0,  bumpScale: 0.3 },
-  marble: { label: '대리석',   pattern: 'marble', color: 0xeeebe4, roughness: 0.35, metalness: 0.05, bumpScale: 0.03 },
-  basalt: { label: '흑요석',   pattern: 'marble', color: 0x3b3a48, roughness: 0.28, metalness: 0.25, bumpScale: 0.03 },
+// 시간대 (설정 화면 버튼) — 선택한 시각에서 시작해 플레이 중 시간이 흐릅니다.
+export const TIME_OF_DAY = {
+  sunrise: { label: '일출', hours: 6.5 },
+  day: { label: '낮', hours: 12.5 },
+  sunset: { label: '일몰', hours: 17.8 },
+  night: { label: '밤', hours: 23.5 },
 };
-export const DEFAULT_WALL_STYLE = 'brick';
 
-// 벽 모양 — 충돌 판정은 모두 같고(칸 단위 상자) 보이는 형태만 다릅니다.
-export const WALL_SHAPES = {
-  block:      { label: '기본 블록', height: 4.0 },
-  tall:       { label: '높은 성벽', height: 6.0 },
-  low:        { label: '낮은 담장 (너머가 보임)', height: 1.3 },
-  battlement: { label: '톱니 성곽', height: 4.0, crenels: true },
-  ruined:     { label: '무너진 유적', height: 4.0, ruined: true },
+// 게임 속도 배율 — 이동·시간 흐름·타이머가 모두 같은 배율로 진행됩니다.
+export const GAME_SPEEDS = [0.5, 1, 1.5, 2];
+
+// 표면 재질 — Maze.js가 같은 생성기로 색·노멀·거칠기 맵을 만듭니다.
+//   rows × cols : 텍스처 한 장(벽 한 칸 4.2m×4m, 바닥 한 칸 4.2m×4.2m)에 들어가는 블록 수
+//   stagger     : 줄마다 반 칸씩 엇갈려 쌓기(벽돌 쌓기)
+//   gap         : 줄눈(모르타르) 두께(px, 텍스처 512px 기준)
+//   palette     : 블록마다 무작위로 고르는 기본색, variation: 블록별 밝기 편차
+//   bevel       : 블록 모서리 둥글림(px), normalStrength: 요철 강도
+const brickBase = {
+  rows: 16, cols: 4, stagger: true, gap: 5, bevel: 3,
+  variation: 0.1, roughness: 0.84, mortarRoughness: 0.97, normalStrength: 2.4, chipChance: 0.18,
 };
-export const DEFAULT_WALL_SHAPE = 'block';
+
+export const WALL_MATERIALS = {
+  brick: {
+    ...brickBase,
+    label: '붉은 벽돌',
+    palette: [0x9c4a32, 0xa8553a, 0x8a3f2b, 0xb4603f, 0x7e3a28, 0x99503a],
+    mortar: 0xc9c0b0,
+  },
+  sandBrick: {
+    ...brickBase,
+    label: '황토 벽돌',
+    palette: [0xc9a26b, 0xd4b07a, 0xb8925e, 0xdcbb88, 0xc09a66],
+    mortar: 0xeae1d0,
+  },
+  block: {
+    label: '매끈한 블록',
+    rows: 4, cols: 2, stagger: true, gap: 3, bevel: 2,
+    palette: [0xbdbab2, 0xc4c1b9, 0xb6b3ab],
+    mortar: 0x8f8c86,
+    variation: 0.03, roughness: 0.72, mortarRoughness: 0.9, normalStrength: 1.2, chipChance: 0,
+  },
+};
+
+export const FLOOR_MATERIALS = {
+  block: {
+    label: '기본 블록',
+    rows: 2, cols: 2, stagger: false, gap: 4, bevel: 3,
+    palette: [0x9e978a, 0xa69f92, 0x958e82],
+    mortar: 0x5e5a53,
+    variation: 0.04, roughness: 0.86, mortarRoughness: 0.96, normalStrength: 1.5, chipChance: 0,
+  },
+  brick: {
+    ...brickBase,
+    label: '벽돌 포장',
+    rows: 8, gap: 4,
+    palette: [0x8c4a36, 0x7f4331, 0x965240, 0x86483a],
+    mortar: 0x6b655c,
+    chipChance: 0.08,
+  },
+  tile: {
+    label: '매끈한 타일',
+    rows: 4, cols: 4, stagger: false, gap: 2, bevel: 1,
+    palette: [0xd8d4cc, 0xdedad2, 0xd2cec6],
+    mortar: 0x8a857c,
+    variation: 0.015, roughness: 0.38, mortarRoughness: 0.8, normalStrength: 0.8, chipChance: 0,
+  },
+};

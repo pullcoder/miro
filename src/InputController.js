@@ -11,8 +11,8 @@ const KEY_ACTIONS = {
   Digit1: ['selectDifficulty', 'beginner'],
   Digit2: ['selectDifficulty', 'intermediate'],
   Digit3: ['selectDifficulty', 'advanced'],
-  BracketLeft: ['timeRateDown'],
-  BracketRight: ['timeRateUp'],
+  BracketLeft: ['speedDown'],
+  BracketRight: ['speedUp'],
   Minus: ['brightnessDown'],
   Equal: ['brightnessUp'],
   NumpadSubtract: ['brightnessDown'],
@@ -21,7 +21,7 @@ const KEY_ACTIONS = {
 };
 
 // 키를 누르고 있을 때 반복 입력을 허용하는 액션
-const REPEATABLE = new Set(['timeRateDown', 'timeRateUp', 'brightnessDown', 'brightnessUp']);
+const REPEATABLE = new Set(['brightnessDown', 'brightnessUp']);
 
 // 브라우저 기본 동작(스크롤 등)을 막을 키
 const PREVENT_DEFAULT = new Set(['Space', 'ControlLeft', 'ControlRight']);
